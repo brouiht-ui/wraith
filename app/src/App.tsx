@@ -67,7 +67,7 @@ export default function App() {
     <div className="page">
       <header className="mast">
         <div>
-          <h1>Private balance</h1>
+          <h1><img className="mark" src="/mark.png" alt="" width="48" height="48" />Private balance</h1>
           <p className="lede">Pay and get paid in dollars the chain cannot count, at accounts nobody can tie to you.</p>
         </div>
         <dl className="net">
