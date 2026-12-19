@@ -151,7 +151,7 @@ export function Landing({paused, toggle, network}: {paused:boolean;toggle:()=>vo
       <div className="pitchLinks"><a href="#balance">{t("Open wallet")}</a><a href="#agents">{t("Agent wallets")}</a><a href="#project">{t("How it works")}</a></div>
     </div>
     <div className="terminal">
-      <div className="prompt"><span>&gt;</span> {t("payment simulation")}<i/></div>
+      <div className="prompt"><span>&gt;</span> {t("payment flow")}<i/></div>
       <div className="codeRows" aria-hidden="true">{Array.from({length:24},(_,i)=>
         <div key={i} style={{paddingLeft:(i%6)*3+"%"}}>
           {Array.from({length:2+i%4},(_,j)=><i key={j} style={{width:5+(i*7+j*11)%16+"%"}} />)}

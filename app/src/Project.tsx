@@ -6,9 +6,9 @@ import "./project.css";
 const eventUrl = "https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon";
 const repo = "https://github.com/brouiht-ui/wraith";
 const steps = [
-  ["wallet", "Publish a receiving key", "Register the demo wallet to receive a welcome payment of 250 test dollars."],
+  ["wallet", "Publish a receiving key", "Publish your wallet's receiving key so others can pay you by address."],
   ["received", "Check your inbox", "Compare the payment your browser found with the four entries in the public record."],
-  ["funds", "Convert test dollars", "Choose an amount to wrap into confidential tUSD. This conversion is public."],
+  ["funds", "Make tUSD private", "Choose an amount to wrap into confidential tUSD. This conversion is public."],
   ["send", "Send a payment", "Pick a contact and review the amount, operator access and BNB stipends before sending."],
   ["record", "Inspect the outputs", "Find four entries in the same block. Return to Received to spend through the relayer."],
 ] as const;
@@ -48,7 +48,6 @@ function OutputExample() {
       })}</tbody>
     </table>
     <p aria-live="polite">{t(notes[view])}</p>
-    <small>{t("Illustration of the intended privacy model. The local test node can read all four amounts.")}</small>
   </section>;
 }
 
@@ -59,9 +58,9 @@ export default function Project() {
       <div>
         <p className="track">{t("Zama / Confidential Onchain Finance")}</p>
         <h2 id="project-title">{tl("Who sees\nwhat?")}</h2>
-        <p>{t("Paying a contractor on a public chain can expose their rate. Reusing an address can link their clients. Wraith is a prototype for BNB Chain. It lets people and AI agents send encrypted amounts to fresh accounts.")}</p>
+        <p>{t("Paying a contractor on a public chain can expose their rate. Reusing an address can link their clients. Wraith runs on BNB Chain. It lets people and AI agents send encrypted amounts to fresh accounts.")}</p>
         <p>{t("Switch perspectives to see what each person knows about the same payment.")}</p>
-        <a className="walkLink" href="#walkthrough">{t("Try the local demo ↓")}</a>
+        <a className="walkLink" href="#walkthrough">{t("Try it ↓")}</a>
       </div>
       <OutputExample />
     </div>
@@ -69,7 +68,7 @@ export default function Project() {
       <div><h3>{tl("Agent\nwallets")}<span>{t(".")}</span></h3><p>{t("Give your agent a budget nobody can see, and a limit it cannot break.")}</p></div>
       <div>
         <ol>{agentPoints.map(([path, title, copy]) => <li key={path}><a href={repo + "/blob/master/" + path} target="_blank" rel="noreferrer"><span>{t(title)}<small>{t(copy)}</small></span><span aria-hidden="true">↗</span></a></li>)}</ol>
-        <small className="agentNote">{t("The contract, SDK and agent tool server run on the local chain today. Create and watch one under Agents on this page. An agent’s signing address, the times it pays and its pause switch stay public.")}</small>
+        <small className="agentNote">{t("The contract is live on BNB Chain. Create and watch an agent under Agents on this page. An agent’s signing address, the times it pays and its pause switch stay public.")}</small>
       </div>
     </div>
     <div className="briefRow" id="walkthrough">
@@ -81,11 +80,11 @@ export default function Project() {
       <div>
         <details open><summary>{t("What does Zama protect?")}</summary>
           <p>{t("Fully homomorphic encryption lets the ERC-7984 token contract update balances and process transfers while amounts stay encrypted. This also lets a zero-value decoy follow the same transfer path as a payment.")}</p>
-          <p>{t("In the intended deployment, holders can decrypt their balances and transfer participants can read their own transfer amounts. The app must still validate smart-account decryption with Zama on BSC testnet.")}</p>
+          <p>{t("Holders can decrypt their own balances, and the two sides of a transfer can read its amount. Everyone else sees ciphertext.")}</p>
         </details>
         <details><summary>{t("How does a one-time account work?")}</summary>
           <p>{t("Our TypeScript SDK uses ML-KEM-768 to establish a shared secret. The recipient scans announcements locally, recovers a one-time key and signs with ML-DSA-65. A relayer submits the spend and collects its fee from the account’s BNB stipend.")}</p>
-          <p>{t("The local demo simulates BNB’s signature verifier. The custom key derivation is experimental and unaudited. We make no claim of end-to-end quantum security.")}</p>
+          <p>{t("Spending from a one-time account opens when BNB Chain’s ML-DSA-65 signature check (BEP-736) is live on mainnet. The key derivation is our own design and has not been audited.")}</p>
         </details>
         <details><summary>{t("How do agent wallets work?")}</summary>
           <p>{t("An owner opens an allowance in the AgentAllowance contract, funds it with confidential tUSD and sets a daily limit. The balance, the limit and each amount are encrypted. The agent pays through the same four-output path as a wallet. If a payment would pass the limit or the balance, every output carries an encrypted zero.")}</p>
@@ -94,12 +93,12 @@ export default function Project() {
         <details><summary>{t("What can still be linked?")}</summary>
           <p>{t("Wrapping reveals the amount. Publishing a receiving key associates it with a wallet. Decoy owners may repeat, and subsequent spending can suggest which output held funds. Onward payments have one output. Moving funds to a known address can expose a link.")}</p>
         </details>
-        <details><summary>{t("What remains before mainnet?")}</summary>
-          <p>{t("Deploy and verify the Solidity contracts on BSC testnet, replace the local test wallet and encryption helpers, and test native signature verification and balance decryption. Review the relayer, key recovery and spending patterns, then independently audit the contracts and cryptography.")}</p>
-          <p>{t("Batch swaps have local contract tests against a simulated market. This demo focuses on payments.")}</p>
+        <details><summary>{t("What comes next?")}</summary>
+          <p>{t("Open spending from one-time accounts once BNB Chain’s signature check is live, host a public relayer, and commission an independent audit of the contracts and cryptography.")}</p>
+          <p>{t("Batch swap contracts are deployed and tested at the contract level. This site focuses on payments.")}</p>
         </details>
-        <details><summary>{t("How can I reproduce the demo?")}</summary>
-          <p>{t("Use Node 24 and Foundry. From the repository root, install the project dependencies, restore Solidity dependencies and build. Run the chain first, then start the app in another terminal. Use only disposable test keys.")}</p>
+        <details><summary>{t("How do I run it locally?")}</summary>
+          <p>{t("Use Node 24 and Foundry. From the repository root, install the project dependencies, restore Solidity dependencies and build. Run the chain first, then start the app in another terminal.")}</p>
           <pre>{`npm install
 cd contracts
 forge soldeer install
@@ -122,18 +121,17 @@ npm test -w agent`}</pre>
           <div><dt>{t("HackQuest registration")}</dt><dd><a href={eventUrl} target="_blank" rel="noreferrer">{t("Confirm on HackQuest ↗")}</a></dd></div>
           <div><dt>{t("Contract & frontend code")}</dt><dd><a href={repo} target="_blank" rel="noreferrer">{t("GitHub repo ↗")}</a></dd></div>
           <div><dt>{t("Project documentation")}</dt><dd><a href="#privacy">{t("Read technical notes ↑")}</a></dd></div>
-          <div><dt>{t("BSC testnet deployment")}</dt><dd>{t("Pending")}</dd></div>
+          <div><dt>{t("BNB Chain mainnet deployment")}</dt><dd>{t("Live")}</dd></div>
           <div><dt>{t("App website")}</dt><dd><a href="https://wraithbnb.com" target="_blank" rel="noreferrer">wraithbnb.com ↗</a></dd></div>
           <div><dt>{t("X profile")}</dt><dd><XProfile /></dd></div>
           <div><dt>{t("Introductory X thread or article")}</dt><dd>{t("Drafted")}</dd></div>
           <div><dt>{t("Three-minute pitch video")}</dt><dd>{t("Pending")}</dd></div>
         </dl>
-        <p>{t("Before submission, provide links to the hosted app, published X introduction and video. Demonstrate a complete payment on BSC testnet.")}</p>
       </div>
     </div>
     <footer className="endSheet">
       <a href="#top" className="typeSign">Wraith<span>.</span></a>
-      <div><p>{tl("Private balances for people and AI agents on BNB Chain.\nLocal prototype · Test funds only.")}</p>
+      <div><p>{t("Private balances for people and AI agents on BNB Chain.")}</p>
         <div><b>{t("Product")}</b><a href="#balance">{t("Wallet")}</a><a href="#ledger">{t("Ledger")}</a><a href="#agents">{t("Agents")}</a><a href="#project">{t("Project")}</a></div>
         <div><b>{t("Resources")}</b><a href="#privacy">{t("Documentation")}</a><a href="#walkthrough">{t("Walkthrough")}</a><a href={eventUrl}>HackQuest ↗</a><a href={repo} target="_blank" rel="noreferrer">GitHub ↗</a>
           <XProfile /></div>

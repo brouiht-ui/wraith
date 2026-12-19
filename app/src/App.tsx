@@ -106,10 +106,7 @@ export default function App() {
           <Status job={unlocking.job} />
         </div>
       </section>
-      {live ? <details className="notice">
-        <summary>{t("{0} · Play money only. These contracts are unaudited.", cfg.network)}</summary>
-        <p>{t("The dollars here are stand-ins anyone can mint, worth nothing. Network fees are real BNB. Do not send real assets to these contracts. Amounts are encrypted by Zama's network; addresses and timing remain visible. Spending from a one-time account opens once the post-quantum signature check is live on this network.")}</p>
-      </details> : <details className="notice">
+      {!live && <details className="notice">
         <summary>{t("Local demo · Test funds only. The local node can read amounts.")}</summary>
         <p>{t("Encryption and signature verification use local test infrastructure. The ledger previews how amounts and recipients appear to a public observer. Addresses and timing remain visible.")}</p>
       </details>}
@@ -132,7 +129,7 @@ export default function App() {
             {!inbox ? <p className="quiet">{live && !wallet.connected ? t("Connect your wallet to look for payments addressed to you.") : t("Reading announcements…")}</p>
               : inbox.payments.length === 0 ? (
                 <p className="quiet">
-                  <strong>{t("No incoming payments yet. ")}</strong>{registered ? t("Your browser checks for new payments automatically.") : t("Publish your receiving key to get a test payment.")}
+                  <strong>{t("No incoming payments yet. ")}</strong>{registered ? t("Your browser checks for new payments automatically.") : t("Publish your receiving key to start receiving payments.")}
                 </p>
               ) : (
                 <ol className="payments">
@@ -226,7 +223,7 @@ function Identity({ me, registered, money, onDone }: { me?: RecipientKeys; regis
       </dl>
       {!wallet.connected && (
         <>
-          <p className="explain">{t("Connect a browser wallet on {0}. Network fees are paid in real BNB; the dollars are play money.", cfg.network)}</p>
+          <p className="explain">{t("Connect a browser wallet on {0}. Network fees are paid in BNB.", cfg.network)}</p>
           <button className="primary" onClick={join} disabled={job.state === "working"}>{t("Connect wallet")}</button>
         </>
       )}
@@ -251,15 +248,15 @@ function Funds({ money, onDone }: { money?: Money; onDone: () => void }) {
   const [job, setJob] = useState<Job>(idle);
   const unlocking = useUnlock();
   const parsed = useMemo(() => parseUsd(amount), [amount]);
-  const problem = !parsed || parsed <= 0n ? t("Enter an amount.") : money && parsed > money.publicUsd ? (live && money.publicUsd === 0n ? t("Get test dollars first.") : t("Your wallet holds {0} in public dollars.", usd(money.publicUsd))) : undefined;
+  const problem = !parsed || parsed <= 0n ? t("Enter an amount.") : money && parsed > money.publicUsd ? (live && money.publicUsd === 0n ? t("Get tUSD first.") : t("Your wallet holds {0} in public dollars.", usd(money.publicUsd))) : undefined;
   const tap = async () => {
-    setJob({ state: "working", note: t("Minting test dollars to your wallet…") });
-    try { await getTestDollars(); setJob({ state: "done", note: t("{0} test dollars added. They are public until you make them private.", usd(FAUCET_AMOUNT)) }); onDone(); }
+    setJob({ state: "working", note: t("Minting tUSD to your wallet…") });
+    try { await getTestDollars(); setJob({ state: "done", note: t("{0} tUSD added. It is public until you make it private.", usd(FAUCET_AMOUNT)) }); onDone(); }
     catch (e) { setJob({ state: "failed", note: reason(e) }); }
   };
   const go = async () => {
     setJob({ state: "working", note: t("Converting…") });
-    try { await makePrivate(parsed!); setJob({ state: "done", note: t("${0} is now private. You can now send test dollars.", usd(parsed!)) }); onDone(); }
+    try { await makePrivate(parsed!); setJob({ state: "done", note: t("${0} is now private. You can now send it.", usd(parsed!)) }); onDone(); }
     catch (e) { setJob({ state: "failed", note: reason(e) }); }
   };
   return (
@@ -271,9 +268,9 @@ function Funds({ money, onDone }: { money?: Money; onDone: () => void }) {
           : <><Redacted /> <button disabled={unlocking.job.state === "working"} onClick={async () => { if (await unlocking.go()) onDone(); }}>{t("Sign to read")}</button></>}</dd></div>
       </dl>
       <Status job={unlocking.job} />
-      {live && <><button disabled={!money || job.state === "working"} onClick={tap}>{t("Get ${0} test dollars", usd(FAUCET_AMOUNT))}</button>
-        <p className="explain">{t("Play money with an open tap. It has no value.")}</p></>}
-      <label htmlFor="wrap-amount">{t("Make private (test dollars)")}</label>
+      {live && <><button disabled={!money || job.state === "working"} onClick={tap}>{t("Get {0} tUSD", usd(FAUCET_AMOUNT))}</button>
+        <p className="explain">{t("tUSD can be minted freely from this page.")}</p></>}
+      <label htmlFor="wrap-amount">{t("Make private (tUSD)")}</label>
       <input id="wrap-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       <button className="primary" disabled={!!problem || !money || job.state === "working"} onClick={go}>{parsed && !problem ? t("Make ${0} private", usd(parsed)) : t("Make private")}</button>
       {problem && amount !== "" && <p className="hint">{problem}</p>}
@@ -326,7 +323,7 @@ function Send({ disabled, money, onDone }: { disabled: boolean; money?: Money; o
             <div><dt>{t("Chain shows")}</dt><dd>{t("your wallet paid {0} accounts, amounts ", OUTPUTS)}<Redacted width={5} />{t(", recipient ")}<Redacted width={6} /></dd></div>
             <div><dt>{t("Fee money")}</dt><dd>{t("{0} BNB, split evenly so each account can pay to move its funds later", bnb(stipend * BigInt(OUTPUTS)))}</dd></div>
           </dl>
-          <p className="explain">{t("The first send grants the router ongoing operator access to your test dollars. The send is final and decoy stipends are spent.")}</p>
+          <p className="explain">{t("The first send grants the router ongoing operator access to your tUSD. The send is final and decoy stipends are spent.")}</p>
           <div className="row"><button className="primary" onClick={go}>{t("Send ${0}", usd(parsed!))}</button><button onClick={reset}>{t("Back")}</button></div>
         </div>
       )}

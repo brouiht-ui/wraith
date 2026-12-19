@@ -186,7 +186,7 @@ function AgentRow({ a, all, money, onDone }: { a: Agent; all: Agent[]; money?: M
                 <button disabled={busy} onClick={() => start("limit", "")}>{t("Change limit")}</button>
                 <button disabled={busy} onClick={togglePause}>{a.paused ? t("Resume") : t("Pause")}</button>
                 <button disabled={busy} onClick={() => start("withdraw", "")}>{t("Take money back")}</button></>}
-              {a.hasKeys && <><button disabled={busy || a.paused} onClick={() => start("pay", "12.50")}>{t("Test payment")}</button>
+              {a.hasKeys && <><button disabled={busy || a.paused} onClick={() => start("pay", "12.50")}>{t("Make a payment")}</button>
                 {!live && <button onClick={download}>{t("Download agent config")}</button>}</>}
             </div>
           )}
@@ -224,7 +224,7 @@ function AgentRow({ a, all, money, onDone }: { a: Agent; all: Agent[]; money?: M
               <button aria-pressed={!asPublic} onClick={() => setAsPublic(false)}>{t("What the owner sees")}</button>
               <button aria-pressed={asPublic} onClick={() => setAsPublic(true)}>{t("What the chain shows")}</button>
             </div>
-            {a.activity.length === 0 ? <p className="quiet"><strong>{t("No payments yet.")}</strong> {a.hasKeys ? t("Use Test payment to make one.") : t("They appear here when the agent pays.")}</p> : (
+            {a.activity.length === 0 ? <p className="quiet"><strong>{t("No payments yet.")}</strong> {a.hasKeys ? t("Use Make a payment to send the first one.") : t("They appear here when the agent pays.")}</p> : (
               <div className="tableWrap" tabIndex={0} role="region" aria-label={t("{0} payments", a.name)}><table className="record">
                 <thead><tr><th>{t("When")}</th><th>{t("Paid to")}</th><th>{t("For")}</th><th>{t("Amount")}</th><th>{t("Result")}</th></tr></thead>
                 <tbody>

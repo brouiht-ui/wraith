@@ -53,12 +53,24 @@ function pagedLogs(inner: Transport, span = 5000n, parallel = 6): Transport {
       const to = f.toBlock?.startsWith("0x") ? BigInt(f.toBlock) : BigInt((await t.request({ method: "eth_blockNumber" })) as Hex);
       const key = JSON.stringify([f.address, f.topics, f.fromBlock]);
       const before = seen.get(key) ?? Promise.resolve({ next: BigInt(f.fromBlock), logs: [] as Log[] });
+      // The public endpoint spreads requests over nodes with different range limits (some as low as
+      // 500 blocks) and the odd one fails outright. Ask again, then halve the range, before giving up.
+      const fetchRange = async (from: bigint, upTo: bigint, tries = 2): Promise<Log[]> => {
+        try {
+          return (await t.request({ method: "eth_getLogs", params: [{ ...f, fromBlock: toHex(from), toBlock: toHex(upTo) }] } as never)) as Log[];
+        } catch (e) {
+          if (tries > 0) return fetchRange(from, upTo, tries - 1);
+          if (upTo - from < 400n) throw e;
+          const mid = from + (upTo - from) / 2n;
+          return [...(await fetchRange(from, mid)), ...(await fetchRange(mid + 1n, upTo))];
+        }
+      };
       const after = before.then(async (c) => {
         const ranges: [bigint, bigint][] = [];
         for (let from = c.next; from <= to; from += span) ranges.push([from, from + span - 1n < to ? from + span - 1n : to]);
         const logs = [...c.logs];
         for (let i = 0; i < ranges.length; i += parallel) {
-          const part = await Promise.all(ranges.slice(i, i + parallel).map(([from, upTo]) => t.request({ method: "eth_getLogs", params: [{ ...f, fromBlock: toHex(from), toBlock: toHex(upTo) }] } as never) as Promise<Log[]>));
+          const part = await Promise.all(ranges.slice(i, i + parallel).map(([from, upTo]) => fetchRange(from, upTo)));
           logs.push(...part.flat());
         }
         return { next: to >= c.next ? to + 1n : c.next, logs };
@@ -69,7 +81,7 @@ function pagedLogs(inner: Transport, span = 5000n, parallel = 6): Transport {
     return { ...t, request };
   };
 }
-export const publicClient = createPublicClient({ chain, transport: live ? pagedLogs(http(cfg.rpcUrl)) : http(cfg.rpcUrl), cacheTime: 0, pollingInterval: live ? 3000 : 250 }) as PublicClient;
+export const publicClient = createPublicClient({ chain, transport: live ? pagedLogs(http(cfg.rpcUrl, { retryCount: 0 })) : http(cfg.rpcUrl), cacheTime: 0, pollingInterval: live ? 3000 : 250 }) as PublicClient;
 
 // ---------------------------------------------------------------- wallet
 // Local demo chain: a throwaway key written by the demo script. Public network: the visitor's
