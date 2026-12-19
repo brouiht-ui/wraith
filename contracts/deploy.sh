@@ -42,6 +42,9 @@ for pair in "tUSD:Test Dollar" "tAAPL:Test Apple" "tTSLA:Test Tesla" "tNVDA:Test
   TOKENS_JSON="$TOKENS_JSON{\"symbol\":\"$sym\",\"name\":\"$name\",\"token\":\"${PLAIN[$sym]}\",\"confidential\":\"${WRAPPED[$sym]}\"},"
 done
 
+# Agent budgets, paid in confidential test dollars.
+ALLOWANCE=$(deploy src/AgentAllowance.sol:AgentAllowance "${WRAPPED[tUSD]}" "$ANNOUNCER"); echo "AgentAllowance        $ALLOWANCE"
+
 # A test pool for the batch swap's single public trade: 200,000 tUSD against 1,000 tAAPL.
 POOL=$(deploy test/MockAmm.sol:MockAmm "${PLAIN[tUSD]}" "${PLAIN[tAAPL]}"); echo "Test pool (tUSD/tAAPL) $POOL"
 send "${PLAIN[tUSD]}" "mint(address,uint256)" "$POOL" 100000000000
@@ -61,6 +64,9 @@ cat > "$OUT_FILE" <<JSON
   "announcer": "$ANNOUNCER",
   "factory": "$FACTORY",
   "router": "$ROUTER",
+  "allowance": "$ALLOWANCE",
+  "usd": "${PLAIN[tUSD]}",
+  "privateUsd": "${WRAPPED[tUSD]}",
   "batchSwap": "$SWAP",
   "testPool": "$POOL",
   "tokens": [${TOKENS_JSON%,}],
