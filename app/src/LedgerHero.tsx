@@ -146,8 +146,8 @@ export function Landing({paused, toggle, network}: {paused:boolean;toggle:()=>vo
   return <section className="landing" aria-labelledby="headline">
     <div className="pitch">
       <h1 id="headline">Private<br/>payments<br/>on BNB<span>.</span></h1>
-      <p>Send test dollars to a fresh account each time. See how one payment blends into four outputs.</p>
-      <div className="pitchLinks"><a href="#balance">Open wallet</a><a href="#project">How it works</a></div>
+      <p>Private balances for people and AI agents. Pay a fresh account each time, hide the amount, and give an agent a budget nobody can see.</p>
+      <div className="pitchLinks"><a href="#balance">Open wallet</a><a href="#agents">Agent wallets</a><a href="#project">How it works</a></div>
     </div>
     <div className="terminal">
       <div className="prompt"><span>&gt;</span> payment simulation<i/></div>
@@ -163,7 +163,7 @@ export function Landing({paused, toggle, network}: {paused:boolean;toggle:()=>vo
     </ol>
     <div className="specs">
       <dl>
-        <div><dt>Type</dt><dd>Payment infrastructure</dd></div>
+        <div><dt>Type</dt><dd>Payments for people and AI agents</dd></div>
         <div><dt>Track</dt><dd>Zama / BNB Privacy Hackathon</dd></div>
         <div><dt>Token</dt><dd>ERC-7984</dd></div>
         <div><dt>Network</dt><dd>{network}</dd></div>

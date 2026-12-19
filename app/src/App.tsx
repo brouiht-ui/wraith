@@ -76,7 +76,7 @@ export default function App() {
       <LedgerHero paused={paused} />
       <header className="mast">
         <a className="brand" href="#top"><span className="mark" aria-hidden="true" />Wraith</a>
-        <nav aria-label="Ledger"><a href="#ledger">Ledger</a><a href="#project">Project</a><a href="#privacy">Docs</a><a href="#submission">Hackathon</a><XProfile compact /><a href="https://github.com/brouiht-ui/wraith" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#balance">Open wallet ↗</a></nav>
+        <nav aria-label="Ledger"><a href="#ledger">Ledger</a><a href="#project">Project</a><a href="#agents">Agents</a><a href="#privacy">Docs</a><a href="#submission">Hackathon</a><XProfile compact /><a href="https://github.com/brouiht-ui/wraith" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#balance">Open wallet ↗</a></nav>
       </header>
       <Landing paused={paused} toggle={() => setPaused(!paused)} network={loadError ? "Offline" : cfg.network} />
       <Statement paused={paused} />

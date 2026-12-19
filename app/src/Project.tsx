@@ -12,6 +12,13 @@ const steps = [
   ["record", "Inspect the outputs", "Find four entries in the same block. Return to Received to spend through the relayer."],
 ] as const;
 
+const agentPoints = [
+  ["contracts/src/AgentAllowance.sol", "A sealed allowance", "Fund an agent with private dollars. The chain cannot read its balance or what it pays."],
+  ["contracts/test/AgentAllowance.t.sol", "A hidden daily limit", "The limit is checked on encrypted numbers. A payment over it sends zero instead of failing, so nobody can tell a limit was hit."],
+  ["sdk/src/agent.ts", "The owner sees everything", "Read every payment your agent made, pause it at any time, and take the money back."],
+  ["agent/README.md", "Agents pay agents", "An agent pays another for data or API calls. Each payment lands in a fresh account among three decoys."],
+] as const;
+
 const views = ["Public", "Recipient", "Sender"] as const;
 type View = typeof views[number];
 const notes: Record<View, string> = {
@@ -51,11 +58,18 @@ export default function Project() {
       <div>
         <p className="track">Zama / Confidential Onchain Finance</p>
         <h2 id="project-title">Who sees<br/>what?</h2>
-        <p>Paying a contractor on a public chain can expose their rate. Reusing an address can link their clients. Private Balance is a prototype for BNB Chain. It lets wallets send encrypted amounts to fresh accounts.</p>
+        <p>Paying a contractor on a public chain can expose their rate. Reusing an address can link their clients. Wraith is a prototype for BNB Chain. It lets people and AI agents send encrypted amounts to fresh accounts.</p>
         <p>Switch perspectives to see what each person knows about the same payment.</p>
         <a className="walkLink" href="#walkthrough">Try the local demo ↓</a>
       </div>
       <OutputExample />
+    </div>
+    <div className="briefRow" id="agents">
+      <div><h3>Agent<br/> wallets<span>.</span></h3><p>Give your agent a budget nobody can see, and a limit it cannot break.</p></div>
+      <div>
+        <ol>{agentPoints.map(([path, title, copy]) => <li key={path}><a href={repo + "/blob/master/" + path} target="_blank" rel="noreferrer"><span>{title}<small>{copy}</small></span><span aria-hidden="true">↗</span></a></li>)}</ol>
+        <small className="agentNote">The contract, SDK and agent tool server run on the local chain today. This app has no agent screens yet. An agent’s signing address, the times it pays and its pause switch stay public.</small>
+      </div>
     </div>
     <div className="briefRow" id="walkthrough">
       <h3>How it<br/> works<span>.</span></h3>
@@ -71,6 +85,10 @@ export default function Project() {
         <details><summary>How does a one-time account work?</summary>
           <p>Our TypeScript SDK uses ML-KEM-768 to establish a shared secret. The recipient scans announcements locally, recovers a one-time key and signs with ML-DSA-65. A relayer submits the spend and collects its fee from the account’s BNB stipend.</p>
           <p>The local demo simulates BNB’s signature verifier. The custom key derivation is experimental and unaudited. We make no claim of end-to-end quantum security.</p>
+        </details>
+        <details><summary>How do agent wallets work?</summary>
+          <p>An owner opens an allowance in the AgentAllowance contract, funds it with confidential tUSD and sets a daily limit. The balance, the limit and each amount are encrypted. The agent pays through the same four-output path as a wallet. If a payment would pass the limit or the balance, every output carries an encrypted zero.</p>
+          <p>A small tool server gives an agent four tools: balance, pay, received and history. A blocked payment still costs the agent its network fee and stipends. The day is a fixed 24-hour window. Money an agent receives sits outside the owner’s limit.</p>
         </details>
         <details><summary>What can still be linked?</summary>
           <p>Wrapping reveals the amount. Publishing a receiving key associates it with a wallet. Decoy owners may repeat, and subsequent spending can suggest which output held funds. Onward payments have one output. Moving funds to a known address can expose a link.</p>
@@ -91,7 +109,8 @@ npm run demo:chain`}</pre>
           <p>Run the SDK, contract and end-to-end suites with the commands below.</p>
           <pre>{`npm run test:sdk
 npm run test:contracts
-npm run test:e2e`}</pre>
+npm run test:e2e
+npm test -w agent`}</pre>
         </details>
       </div>
     </div>
@@ -113,8 +132,8 @@ npm run test:e2e`}</pre>
     </div>
     <footer className="endSheet">
       <a href="#top" className="typeSign">Wraith<span>.</span></a>
-      <div><p>Confidential payments for BNB Chain.<br/>Local prototype · Test funds only.</p>
-        <div><b>Product</b><a href="#balance">Wallet</a><a href="#ledger">Ledger</a><a href="#project">Project</a></div>
+      <div><p>Private balances for people and AI agents on BNB Chain.<br/>Local prototype · Test funds only.</p>
+        <div><b>Product</b><a href="#balance">Wallet</a><a href="#ledger">Ledger</a><a href="#agents">Agents</a><a href="#project">Project</a></div>
         <div><b>Resources</b><a href="#privacy">Documentation</a><a href="#walkthrough">Walkthrough</a><a href={eventUrl}>HackQuest ↗</a><a href={repo} target="_blank" rel="noreferrer">GitHub ↗</a>
           <XProfile /></div>
       </div>

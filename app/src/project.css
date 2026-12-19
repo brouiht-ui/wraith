@@ -67,3 +67,6 @@
 @media(max-width:380px){
  .exampleTable th {font-size:11px}
 }
+
+.briefRow .agentNote {margin-top:18px}
+.briefRow > div > h3 + p {margin-top:16px}
