@@ -7,7 +7,7 @@ BNB Chain Privacy Hackathon, HackQuest. [Zama track deadline](https://www.hackqu
 | Link | Status | What is left |
 |---|---|---|
 | Project codebase | [GitHub](https://github.com/brouiht-ui/wraith), public | Done |
-| App website | [wraith-bnb.netlify.app](https://wraith-bnb.netlify.app), hosted. **Wallet and agent screens only work against a local chain** | Deploy contracts to BNB testnet, wire Zama's relayer SDK and a wallet connection, redeploy |
+| App website | [wraithbnb.com](https://wraithbnb.com), hosted. **Wallet and agent screens only work against a local chain** | Deploy contracts to BNB testnet, wire Zama's relayer SDK and a wallet connection, redeploy |
 | X post introducing the product | Draft below | Confirm name, publish thread and add its URL |
 | Video pitch | **Not made** | Zama asks for about 3 minutes; record once testnet works |
 

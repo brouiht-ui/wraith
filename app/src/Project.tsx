@@ -122,7 +122,7 @@ npm test -w agent`}</pre>
           <div><dt>Contract &amp; frontend code</dt><dd><a href={repo} target="_blank" rel="noreferrer">GitHub repo ↗</a></dd></div>
           <div><dt>Project documentation</dt><dd><a href="#privacy">Read technical notes ↑</a></dd></div>
           <div><dt>BSC testnet deployment</dt><dd>Pending</dd></div>
-          <div><dt>App website</dt><dd><a href="https://wraith-bnb.netlify.app" target="_blank" rel="noreferrer">wraith-bnb.netlify.app ↗</a></dd></div>
+          <div><dt>App website</dt><dd><a href="https://wraithbnb.com" target="_blank" rel="noreferrer">wraithbnb.com ↗</a></dd></div>
           <div><dt>X profile</dt><dd><XProfile /></dd></div>
           <div><dt>Introductory X thread or article</dt><dd>Drafted</dd></div>
           <div><dt>Three-minute pitch video</dt><dd>Pending</dd></div>
