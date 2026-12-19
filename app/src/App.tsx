@@ -190,6 +190,7 @@ function TopLine() {
   return (
     <div className="topline">
       <a className="topX" href="https://x.com/WraithBNB" target="_blank" rel="noopener noreferrer" aria-label="Follow @WraithBNB on X">X · @WraithBNB ↗</a>
+      <a className="topEntry" href="https://www.hackquest.io/projects/WraithBNB-Vlbnv1" target="_blank" rel="noopener noreferrer" aria-label="See the Wraith submission to the BNB Chain Privacy Hackathon on HackQuest"><span>Submitted</span>BNB Privacy Hackathon ↗</a>
       <button className="topCA" disabled={!CA} onClick={copy} aria-label={CA ? "Copy contract address" : "Contract address, not live yet"}>
         <span>CA</span><b>{CA || "coming soon"}</b>{CA && <small>{copied ? "copied" : "copy"}</small>}
       </button>

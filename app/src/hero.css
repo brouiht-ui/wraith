@@ -136,16 +136,21 @@
 }
 
 /* X handle and contract address, above the header */
-.topline {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border:1px solid var(--rule);border-bottom:0;position:relative}
+.topline {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1.5fr);border:1px solid var(--rule);border-bottom:0;position:relative}
 .topline a,.topline button {display:flex;align-items:center;justify-content:center;gap:14px;min-height:60px;padding:0 18px;font:600 19px var(--mono);letter-spacing:.02em;color:#fff;background:none;border:0;border-radius:0;white-space:nowrap;overflow:hidden}
-.topline button {border-left:1px solid var(--rule);cursor:pointer}
+.topline button,.topline .topEntry {border-left:1px solid var(--rule)}
+.topline button {cursor:pointer}
+.topline .topEntry span {color:var(--stamp)}
 .topline button:disabled {cursor:default;opacity:1}
 .topline button span {color:var(--stamp)}
 .topline button b {font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .topline button small {font-size:12px;color:var(--soft)}
 .topline a:hover,.topline button:not(:disabled):hover {background:#171717;text-decoration:none}
+@media(max-width:1180px) {
+ .topline a,.topline button {font-size:15px;gap:10px;padding:0 12px}
+}
 @media(max-width:760px) {
  .topline {grid-template-columns:1fr}
  .topline a,.topline button {min-height:52px;font-size:16px}
- .topline button {border-left:0;border-top:1px solid var(--rule)}
+ .topline button,.topline .topEntry {border-left:0;border-top:1px solid var(--rule)}
 }
