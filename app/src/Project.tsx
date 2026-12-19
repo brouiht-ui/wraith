@@ -68,7 +68,7 @@ export default function Project() {
       <div><h3>Agent<br/> wallets<span>.</span></h3><p>Give your agent a budget nobody can see, and a limit it cannot break.</p></div>
       <div>
         <ol>{agentPoints.map(([path, title, copy]) => <li key={path}><a href={repo + "/blob/master/" + path} target="_blank" rel="noreferrer"><span>{title}<small>{copy}</small></span><span aria-hidden="true">↗</span></a></li>)}</ol>
-        <small className="agentNote">The contract, SDK and agent tool server run on the local chain today. This app has no agent screens yet. An agent’s signing address, the times it pays and its pause switch stay public.</small>
+        <small className="agentNote">The contract, SDK and agent tool server run on the local chain today. Create and watch one under Agents on this page. An agent’s signing address, the times it pays and its pause switch stay public.</small>
       </div>
     </div>
     <div className="briefRow" id="walkthrough">

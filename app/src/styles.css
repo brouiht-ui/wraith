@@ -196,3 +196,7 @@ code {font:13px var(--mono);overflow-wrap:anywhere}
   @keyframes rule-in {from {transform:scaleX(.12)} to {transform:scaleX(1)}}
  }
 }
+.agentName {font:600 18px Arial,sans-serif;color:#f2f2f2}
+.agentLog {margin-top:22px}
+.agentLog .viewSwitch {margin:0 0 14px}
+.agent .review .review {margin-top:14px}

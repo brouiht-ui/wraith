@@ -42,7 +42,7 @@ Limits specific to agents:
 - A blocked payment still costs the agent its network fee and the BNB stipends, and the recipient still gets a memo claiming the amount. Recipients must read the balance, not the memo.
 - Money an agent receives lands in its own one-time accounts, outside the owner's limit.
 - There is no way to change an allowance's agent address. If the key leaks: pause, withdraw, create a new one.
-- The app has no agent screens wired to the contract yet.
+- In the app, the agent's keys are created and kept in the browser, and "Test payment" stands in for the agent. A real agent uses the tool server.
 
 ## Run it
 

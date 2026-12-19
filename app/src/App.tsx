@@ -1,33 +1,13 @@
 import XProfile from "./XProfile.tsx";
 import { PixelIntro, Statement } from "./PixelMotion.tsx";
 import Project from "./Project.tsx";
+import Agents from "./Agents.tsx";
+import { Redacted, Status, dollar, idle, parseUsd, reason, type Job } from "./ui.tsx";
 import LedgerHero, { Landing } from "./LedgerHero.tsx";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { formatUnits, isAddress, parseUnits, type Address } from "viem";
 import type { RecipientKeys } from "../../sdk/src/stealth.ts";
 import { OUTPUTS, USD_DECIMALS, bnb, cfg, contactName, exportSeed, fingerprint, isRegistered, loadIdentity, loadInbox, loadMoney, loadPublicRecord, makePrivate, register, sendPrivate, short, spend, stipendPerOutput, usd, walletAddress, type Money, type Payment, type PublicRow } from "./lib.ts";
-
-type Job = { state: "idle" } | { state: "working"; note: string } | { state: "done"; note: ReactNode } | { state: "failed"; note: string };
-const dollar = (amount: bigint) => "$" + usd(amount);
-const idle: Job = { state: "idle" };
-const parseUsd = (text: string) => { try { return parseUnits(text.replace(/,/g, ""), USD_DECIMALS); } catch { return undefined; } };
-const reason = (e: unknown) => (e as { shortMessage?: string }).shortMessage ?? (e as Error).message ?? "Something went wrong.";
-
-/** A black bar over something the chain cannot see. The owner can lift the ones that are theirs. */
-function Redacted({ reveal, width = 9 }: { reveal?: ReactNode; width?: number }) {
-  const [lifted, setLifted] = useState(false);
-  if (reveal === undefined) return <span className="bar" style={{ width: `${width}ch` }} aria-label="redacted in this view" />;
-  return lifted ? (
-    <button className="lifted" onClick={() => setLifted(false)} title="Cover again">{reveal}</button>
-  ) : (
-    <button className="bar liftable" title="Reveal value" style={{ width: `${width}ch` }} onClick={() => setLifted(true)} aria-label="Reveal hidden value" />
-  );
-}
-
-function Status({ job }: { job: Job }) {
-  if (job.state === "idle") return null;
-  return <p className={`status ${job.state}`} role={job.state === "failed" ? "alert" : "status"}>{job.note}</p>;
-}
 
 function RecipientPicker({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
   const known = cfg.contacts.some((c) => c.address === value);
@@ -76,7 +56,7 @@ export default function App() {
       <LedgerHero paused={paused} />
       <header className="mast">
         <a className="brand" href="#top"><span className="mark" aria-hidden="true" />Wraith</a>
-        <nav aria-label="Ledger"><a href="#ledger">Ledger</a><a href="#project">Project</a><a href="#agents">Agents</a><a href="#privacy">Docs</a><a href="#submission">Hackathon</a><XProfile compact /><a href="https://github.com/brouiht-ui/wraith" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#balance">Open wallet ↗</a></nav>
+        <nav aria-label="Ledger"><a href="#ledger">Ledger</a><a href="#project">Project</a><a href="#agent-desk">Agents</a><a href="#privacy">Docs</a><a href="#submission">Hackathon</a><XProfile compact /><a href="https://github.com/brouiht-ui/wraith" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#balance">Open wallet ↗</a></nav>
       </header>
       <Landing paused={paused} toggle={() => setPaused(!paused)} network={loadError ? "Offline" : cfg.network} />
       <Statement paused={paused} />
@@ -174,6 +154,7 @@ export default function App() {
           </div>
         </section>
       </main>
+      <Agents money={money} onDone={refresh} />
       <Project />
     </div>
   );

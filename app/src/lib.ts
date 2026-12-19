@@ -19,17 +19,17 @@ export const cfg = deployment as {
   devWalletKey?: Hex; contacts: { name: string; address: Address }[];
 };
 
-const chain = defineChain({ id: cfg.chainId, name: cfg.network, nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } } });
+export const chain = defineChain({ id: cfg.chainId, name: cfg.network, nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } } });
 export const publicClient = createPublicClient({ chain, transport: http(cfg.rpcUrl), cacheTime: 0, pollingInterval: 250 });
 
 // On the local demo chain the "main wallet" is a throwaway key written by the demo script.
 const mainAccount = privateKeyToAccount(cfg.devWalletKey!);
-const walletClient = createWalletClient({ chain, transport: http(cfg.rpcUrl), account: mainAccount });
+export const walletClient = createWalletClient({ chain, transport: http(cfg.rpcUrl), account: mainAccount });
 export const walletAddress = mainAccount.address;
 
 /** Outputs per send: one real, the rest zero-value decoys. */
 export const OUTPUTS = 4;
-const mined = async (hash: Hex) => {
+export const mined = async (hash: Hex) => {
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The transaction was mined but reverted.");
   return receipt;
@@ -37,7 +37,9 @@ const mined = async (hash: Hex) => {
 
 // The one place amounts are encrypted and read. On this chain it is Zama's local stand-in;
 // on BNB testnet these two functions are replaced by Zama's relayer SDK.
-const encrypt = (x: { contract: Address; user: Address; values: bigint[] }) => encryptAmounts(publicClient, x);
+export const encrypt = (x: { contract: Address; user: Address; values: bigint[] }) => encryptAmounts(publicClient, x);
+/** Read the number behind an encrypted handle. Local stand-in: anyone can. On testnet only those the contract allowed. */
+export const read = (handle: Hex) => readLocal(publicClient, handle);
 const privateBalanceOf = async (account: Address) =>
   readLocal(publicClient, await publicClient.readContract({ address: cfg.privateUsd, abi: wrapperAbi, functionName: "confidentialBalanceOf", args: [account] }));
 
@@ -68,14 +70,14 @@ export async function register(me: RecipientKeys) {
 }
 
 /** Everyone's current receiving key, each checked against the hash the registry stores. */
-async function directory(): Promise<Map<string, Uint8Array>> {
+export async function directory(): Promise<Map<string, Uint8Array>> {
   const logs = await publicClient.getLogs({ address: cfg.registry, event: getAbiItem({ abi: registryAbi, name: "Registered" }), fromBlock: BigInt(cfg.startBlock) });
   const latest = new Map<string, Hex>();
   for (const l of logs) if (l.args.owner && l.args.metaAddress) latest.set(l.args.owner.toLowerCase(), l.args.metaAddress);
   return new Map([...latest].map(([owner, meta]) => [owner, hexToBytes(meta)]));
 }
 
-async function lookupMeta(owner: Address, dir: Map<string, Uint8Array>): Promise<Uint8Array> {
+export async function lookupMeta(owner: Address, dir: Map<string, Uint8Array>): Promise<Uint8Array> {
   const stored = await publicClient.readContract({ address: cfg.registry, abi: registryAbi, functionName: "metaHashOf", args: [owner] });
   if (/^0x0+$/.test(stored)) throw new Error("That address has not published a receiving key yet.");
   const meta = dir.get(owner.toLowerCase());
