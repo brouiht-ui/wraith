@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { live, onWallet, walletState } from "./lib.ts";
 import { AGENT_GAS, agentsAvailable, changeLimit, createAgent, fundAgent, loadAgents, pauseAgent, payAsAgent, payees, toolServerConfig, withdrawAgent, type Agent } from "./agents.ts";
 import { OUTPUTS, bnb, cfg, short, usd, type Money } from "./lib.ts";
 import { Redacted, Status, idle, parseUsd, reason, type Job } from "./ui.tsx";
@@ -10,12 +11,13 @@ export default function Agents({ money, onDone }: { money?: Money; onDone: () =>
   const [data, setData] = useState<Data>();
   const [error, setError] = useState<string>();
 
+  const wallet = useSyncExternalStore(onWallet, walletState);
   const refresh = useCallback(async () => {
     if (!agentsAvailable) return;
     try { setData(await loadAgents()); setError(undefined); }
-    catch { setError("Could not read agent wallets from the chain. This page will try again."); }
-  }, []);
-  useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [refresh]);
+    catch (e) { setError(live && /Zama/.test(reason(e)) ? reason(e) : "Could not read agent wallets from the chain. This page will try again."); }
+  }, [wallet]);
+  useEffect(() => { refresh(); const t = setInterval(refresh, live ? 20000 : 5000); return () => clearInterval(t); }, [refresh]);
   const changed = useCallback(() => { refresh(); onDone(); }, [refresh, onDone]);
   const all = useMemo(() => [...(data?.mine ?? []), ...(data?.examples ?? [])], [data]);
 
@@ -32,6 +34,7 @@ export default function Agents({ money, onDone }: { money?: Money; onDone: () =>
               <div className="head"><h2>Your agents</h2><span className="total">{data ? `${data.mine.length} open` : ""}</span></div>
               {error && <p className="status failed" role="alert">{error}</p>}
               {!data ? !error && <p className="quiet">Reading agent wallets…</p>
+                : data.locked ? <p className="quiet"><strong>{wallet.connected ? "Your agents' amounts are encrypted." : "Connect your wallet first."}</strong> {wallet.connected ? "Use Sign to read under Your dollars, and your agents will appear here." : "Then sign the read permit under Your dollars to see your agents."}</p>
                 : data.mine.length === 0 ? <p className="quiet"><strong>You have no agents yet.</strong> An agent wallet is a budget of private dollars an AI agent can spend, up to a daily limit only you and the agent can read. Create one on the left.</p>
                 : <ol className="payments">{data.mine.map((a) => <AgentRow key={a.id.toString()} a={a} all={all} money={money} onDone={changed} />)}</ol>}
             </div>
@@ -58,7 +61,7 @@ function NewAgent({ money, onDone }: { money?: Money; onDone: () => void }) {
   const f = useMemo(() => parseUsd(funds), [funds]);
   const l = useMemo(() => parseUsd(limit), [limit]);
   const problem = name.trim() === "" ? "Give the agent a name." : !f || f <= 0n ? "Enter starting funds." : !l || l <= 0n ? "Enter a daily limit."
-    : money && f > money.privateUsd ? (money.privateUsd === 0n ? "Make some dollars private first, under Your dollars." : `You have $${usd(money.privateUsd)} private.`)
+    : money?.privateUsd !== undefined && f > money.privateUsd ? (money.privateUsd === 0n ? "Make some dollars private first, under Your dollars." : `You have $${usd(money.privateUsd)} private.`)
     : money && money.gas < AGENT_GAS ? "Your wallet does not hold enough BNB to give the agent fee money." : undefined;
   const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => { set(e.target.value); setReviewing(false); };
 
@@ -126,7 +129,7 @@ function AgentRow({ a, all, money, onDone }: { a: Agent; all: Agent[]; money?: M
 
   const problem = mode === "withdraw" ? undefined
     : !parsed || parsed <= 0n ? "Enter an amount."
-    : mode === "fund" && money && parsed > money.privateUsd ? `You have $${usd(money.privateUsd)} private.`
+    : mode === "fund" && money?.privateUsd !== undefined && parsed > money.privateUsd ? `You have $${usd(money.privateUsd)} private.`
     : mode === "pay" && !target ? "There is nobody to pay yet."
     : mode === "pay" && purpose.trim() === "" ? "Say what the payment is for."
     : undefined;
@@ -177,10 +180,10 @@ function AgentRow({ a, all, money, onDone }: { a: Agent; all: Agent[]; money?: M
                 <button disabled={busy} onClick={togglePause}>{a.paused ? "Resume" : "Pause"}</button>
                 <button disabled={busy} onClick={() => start("withdraw", "")}>Take money back</button></>}
               {a.hasKeys && <><button disabled={busy || a.paused} onClick={() => start("pay", "12.50")}>Test payment</button>
-                <button onClick={download}>Download agent config</button></>}
+                {!live && <button onClick={download}>Download agent config</button>}</>}
             </div>
           )}
-          {a.hasKeys && mode === "closed" && <p className="hint">The config file lets the agent tool server use this wallet. It contains the agent's keys, so treat it like a password.</p>}
+          {a.hasKeys && mode === "closed" && !live && <p className="hint">The config file lets the agent tool server use this wallet. It contains the agent's keys, so treat it like a password.</p>}
 
           {mode !== "closed" && (
             <div className="review">

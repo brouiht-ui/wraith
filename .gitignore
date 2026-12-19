@@ -5,3 +5,4 @@ node_modules/
 contracts/dependencies/
 dist/
 agent/*.local.json
+*.local

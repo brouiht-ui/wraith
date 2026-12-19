@@ -26,6 +26,17 @@ export const ZAMA_BSC_TESTNET = {
   gatewayChainId: 10901,
 } as const;
 
+/** Zama's contracts on BNB Chain mainnet (chain 56), same sources. Its key lives on Ethereum mainnet. */
+export const ZAMA_BSC = {
+  chainId: 56,
+  acl: "0xf54F39596A0CADd7b6f3611053e710CC334f5bc9",
+  executor: "0x2bD8708Aab9DE5D65f52E351893878e4D6a0db25",
+  kmsVerifier: "0x38956e8Cf7Fd93C1EC70740b14Ba81CB75cFa06F",
+  relayerUrl: "https://relayer.mainnet.zama.org",
+  gatewayChainId: 261131,
+} as const;
+export const ETHEREUM_RPC = "https://ethereum-rpc.publicnode.com";
+
 export const BSC_TESTNET_RPC = "https://data-seed-prebsc-1-s1.bnbchain.org:8545";
 /** Zama publishes its encryption key on Ethereum; on testnet that is Sepolia. Only read, to check the key the relayer serves. */
 export const SEPOLIA_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
@@ -64,6 +75,8 @@ export type TestnetFheOptions = {
   /** Sepolia RPC, or a client already connected to it (see SEPOLIA_RPC). */
   sepoliaRpcUrl?: string;
   sepoliaClient?: PublicClient;
+  /** Use this relayer address instead of Zama's own. Mainnet's relayer wants an API key, so a page goes through a proxy that adds it. */
+  relayerUrl?: string;
   /** How long a signed permit lasts. Default one day; it is re-signed when it runs out. */
   permitSeconds?: number;
   /**
@@ -130,12 +143,18 @@ export function createTestnetFhe(o: TestnetFheOptions = {}): TestnetFhe {
   const host = o.client ?? (createPublicClient({ transport: http(o.rpcUrl ?? BSC_TESTNET_RPC) }) as PublicClient);
 
   // ------------------------------------------------------------------ client
+  let acl: Address = ZAMA_BSC_TESTNET.acl;
   const start = async () => {
     const sdk = await loadSdk(o);
     const chainId = await host.getChainId();
-    if (chainId !== ZAMA_BSC_TESTNET.chainId) throw new Error(`fhe-testnet is for BNB testnet (chain 97); this RPC is chain ${chainId}`);
-    const sepolia = o.sepoliaClient ?? (createPublicClient({ transport: http(o.sepoliaRpcUrl ?? SEPOLIA_RPC) }) as PublicClient);
-    const fhe = sdk.viem.createFhevmClient({ publicClient: host, chain: sdk.chains.bscTestnet, options: { keyVerification: { chain: sdk.chains.sepolia, client: sepolia } } });
+    if (chainId !== 97 && chainId !== 56) throw new Error(`Zama on BNB is chain 97 or 56; this RPC is chain ${chainId}`);
+    const main = chainId === 56;
+    acl = main ? ZAMA_BSC.acl : ZAMA_BSC_TESTNET.acl;
+    // Zama's encryption key is published on Ethereum (Sepolia for testnet); it is only read, to check what the relayer serves.
+    const l1 = o.sepoliaClient ?? (createPublicClient({ transport: http(o.sepoliaRpcUrl ?? (main ? ETHEREUM_RPC : SEPOLIA_RPC)) }) as PublicClient);
+    const preset = main ? sdk.chains.bsc : sdk.chains.bscTestnet;
+    const zamaChain = o.relayerUrl ? ({ ...preset, fhevm: { ...preset.fhevm, relayerUrl: o.relayerUrl } } as typeof preset) : preset;
+    const fhe = sdk.viem.createFhevmClient({ publicClient: host, chain: zamaChain, options: { keyVerification: { chain: main ? sdk.chains.mainnet : sdk.chains.sepolia, client: l1 } } });
     await fhe.ready;
     return { sdk, fhe };
   };
@@ -215,7 +234,8 @@ export function createTestnetFhe(o: TestnetFheOptions = {}): TestnetFhe {
     const cached = holders.get(handle);
     if (cached) return cached;
     if (contracts.length === 1) return contracts[0]!;
-    const allowed = await Promise.all(contracts.map((c) => host.readContract({ address: ZAMA_BSC_TESTNET.acl, abi: aclAbi, functionName: "persistAllowed", args: [handle, c] })));
+    await client();
+    const allowed = await Promise.all(contracts.map((c) => host.readContract({ address: acl, abi: aclAbi, functionName: "persistAllowed", args: [handle, c] })));
     const i = allowed.indexOf(true);
     if (i < 0) throw new Error(`none of the configured contracts is allowed on handle ${handle}`);
     holders.set(handle, contracts[i]!);

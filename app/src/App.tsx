@@ -1,13 +1,22 @@
-import XProfile from "./XProfile.tsx";
 import { PixelIntro, Statement } from "./PixelMotion.tsx";
 import Project from "./Project.tsx";
 import Agents from "./Agents.tsx";
 import { Redacted, Status, dollar, idle, parseUsd, reason, type Job } from "./ui.tsx";
 import LedgerHero, { Landing } from "./LedgerHero.tsx";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatUnits, isAddress, parseUnits, type Address } from "viem";
 import type { RecipientKeys } from "../../sdk/src/stealth.ts";
-import { OUTPUTS, USD_DECIMALS, bnb, cfg, contactName, exportSeed, fingerprint, isRegistered, loadIdentity, loadInbox, loadMoney, loadPublicRecord, makePrivate, register, sendPrivate, short, spend, stipendPerOutput, usd, walletAddress, type Money, type Payment, type PublicRow } from "./lib.ts";
+import { FAUCET_AMOUNT, OUTPUTS, USD_DECIMALS, bnb, cfg, connect, contactName, exportSeed, fingerprint, getTestDollars, isRegistered, live, loadIdentity, loadInbox, loadMoney, loadPublicRecord, makePrivate, onWallet, reconnect, register, sendPrivate, short, spend, stipendPerOutput, unlock, usd, walletAddress, walletState, type Money, type Payment, type PublicRow } from "./lib.ts";
+
+/** Sign the permit that lets this wallet read its own amounts, reporting into a status line. */
+const useUnlock = () => {
+  const [job, setJob] = useState<Job>(idle);
+  const go = async () => {
+    setJob({ state: "working", note: "Asking your wallet to sign a read permit…" });
+    try { await unlock(); setJob(idle); return true; } catch (e) { setJob({ state: "failed", note: reason(e) }); return false; }
+  };
+  return { job, go };
+};
 
 function RecipientPicker({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
   const known = cfg.contacts.some((c) => c.address === value);
@@ -31,6 +40,9 @@ export default function App() {
   const [inbox, setInbox] = useState<Awaited<ReturnType<typeof loadInbox>>>();
   const [record, setRecord] = useState<PublicRow[]>();
   const [loadError, setLoadError] = useState<string>();
+  const wallet = useSyncExternalStore(onWallet, walletState);
+  const unlocking = useUnlock();
+  useEffect(() => { reconnect(); }, []);
 
   // Deriving the receiving key takes a moment; let the page paint first.
   useEffect(() => { const t = setTimeout(() => setMe(loadIdentity()), 30); return () => clearTimeout(t); }, []);
@@ -38,13 +50,18 @@ export default function App() {
   const refresh = useCallback(async () => {
     if (!me) return;
     try {
+      if (!wallet.connected) {
+        setRegistered(undefined); setMoney(undefined); setInbox(undefined);
+        setRecord(await loadPublicRecord()); setLoadError(undefined);
+        return;
+      }
       const [reg, m, box, rec] = await Promise.all([isRegistered(me), loadMoney(), loadInbox(me), loadPublicRecord()]);
       setRegistered(reg); setMoney(m); setInbox(box); setRecord(rec); setLoadError(undefined);
     } catch {
-      setLoadError(`Cannot reach ${cfg.network}. Start it with "npm run demo:chain" and this page will reconnect.`);
+      setLoadError(live ? `Cannot reach ${cfg.network} right now. This page will keep trying.` : `Cannot reach ${cfg.network}. Start it with "npm run demo:chain" and this page will reconnect.`);
     }
-  }, [me]);
-  useEffect(() => { refresh(); const t = setInterval(refresh, 4000); return () => clearInterval(t); }, [refresh]);
+  }, [me, wallet]);
+  useEffect(() => { refresh(); const t = setInterval(refresh, live ? 20000 : 4000); return () => clearInterval(t); }, [refresh]);
 
   const mine = useMemo(() => new Map([...(inbox?.payments ?? []), ...(inbox?.cover ?? [])].map((p) => [p.account.toLowerCase(), p])), [inbox]);
   const held = (inbox?.payments ?? []).reduce((s, p) => s + p.balance, 0n);
@@ -54,21 +71,22 @@ export default function App() {
     <div className="page" id="top" data-paused={paused}>
       <PixelIntro />
       <LedgerHero paused={paused} />
+      <TopLine />
       <header className="mast">
         <a className="brand" href="#top"><span className="mark" aria-hidden="true" />Wraith</a>
-        <nav aria-label="Ledger"><a href="#ledger">Ledger</a><a href="#project">Project</a><a href="#agent-desk">Agents</a><a href="#privacy">Docs</a><a href="#submission">Hackathon</a><XProfile compact /><a href="https://github.com/brouiht-ui/wraith" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#balance">Open wallet ↗</a></nav>
+        <nav aria-label="Ledger"><a href="#ledger">Ledger</a><a href="#project">Project</a><a href="#agent-desk">Agents</a><a href="#privacy">Docs</a><a href="#submission">Hackathon</a><a href="https://github.com/brouiht-ui/wraith" target="_blank" rel="noreferrer">GitHub ↗</a><a href="#balance">Open wallet ↗</a></nav>
       </header>
       <Landing paused={paused} toggle={() => setPaused(!paused)} network={loadError ? "Offline" : cfg.network} />
       <Statement paused={paused} />
       <section className="overview" id="balance" aria-label="Balance overview">
-        <div className="walletTitle"><span>01 / Local demo</span><h2>Wallet<span>.</span></h2><a href="#walkthrough">View instructions ↗</a></div>
+        <div className="walletTitle"><span>01 / {live ? cfg.network : "Local demo"}</span><h2>Wallet<span>.</span></h2><a href="#walkthrough">View instructions ↗</a></div>
         <div className="balance">
           <div className="eyebrow">Private wallet balance</div>
           <div className="amountLine">
             <button type="button" className="balanceToggle" disabled={!money}
               aria-label={revealed ? "Hide balance" : "Reveal balance"} aria-expanded={revealed}
-              onClick={() => setRevealed(!revealed)}>
-              {money && revealed ? <span className="digits">{dollar(money.privateUsd)}</span> :
+              onClick={async () => { if (revealed) return setRevealed(false); if (await unlocking.go()) { setRevealed(true); refresh(); } }}>
+              {money?.privateUsd !== undefined && revealed ? <span className="digits">{dollar(money.privateUsd)}</span> :
                 <span className="masked" aria-hidden="true" />}
               <small>tUSD</small>
               <span className="toggleLabel">{revealed ? "Hide" : "Show"}</span>
@@ -79,15 +97,19 @@ export default function App() {
             <span>Received <b>{inbox ? revealed ? dollar(held) : "••••" : "…"}</b></span>
           </div>
           <div className="actions">
-            <a href="#funds">Add funds</a>
+            {live && !wallet.connected ? <a href="#wallet">Connect wallet</a> : <a href="#funds">Add funds</a>}
             <a href="#send">Send payment</a>
           </div>
+          <Status job={unlocking.job} />
         </div>
       </section>
-      <details className="notice">
+      {live ? <details className="notice">
+        <summary>{cfg.network} · Play money only. These contracts are unaudited.</summary>
+        <p>The dollars here are stand-ins anyone can mint, worth nothing. Network fees are real BNB. Do not send real assets to these contracts. Amounts are encrypted by Zama's network; addresses and timing remain visible. Spending from a one-time account opens once the post-quantum signature check is live on this network.</p>
+      </details> : <details className="notice">
         <summary>Local demo · Test funds only. The local node can read amounts.</summary>
         <p>Encryption and signature verification use local test infrastructure. The ledger previews how amounts and recipients appear to a public observer. Addresses and timing remain visible.</p>
-      </details>
+      </details>}
       {loadError && <p className="status failed" role="alert">{loadError}</p>}
 
       <div className="chapter" id="ledger"><h2>Ledger</h2><a href="#record">Public record ↓</a></div>
@@ -104,7 +126,7 @@ export default function App() {
               <h2>Received</h2>
               <span className="total">{inbox ? `${unspent} unspent` : ""}</span>
             </div>
-            {!inbox ? <p className="quiet">Reading announcements…</p>
+            {!inbox ? <p className="quiet">{live && !wallet.connected ? "Connect your wallet to look for payments addressed to you." : "Reading announcements…"}</p>
               : inbox.payments.length === 0 ? (
                 <p className="quiet">
                   <strong>No incoming payments yet.</strong> {registered ? "Your browser checks for new payments automatically." : "Publish your receiving key to get a test payment."}
@@ -160,9 +182,29 @@ export default function App() {
   );
 }
 
+/** Token contract address. Empty until there is one; the slot then shows it and copies on click. */
+const CA = "";
+function TopLine() {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => { await navigator.clipboard.writeText(CA); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  return (
+    <div className="topline">
+      <a className="topX" href="https://x.com/WraithBNB" target="_blank" rel="noopener noreferrer" aria-label="Follow @WraithBNB on X">X · @WraithBNB ↗</a>
+      <button className="topCA" disabled={!CA} onClick={copy} aria-label={CA ? "Copy contract address" : "Contract address, not live yet"}>
+        <span>CA</span><b>{CA || "coming soon"}</b>{CA && <small>{copied ? "copied" : "copy"}</small>}
+      </button>
+    </div>
+  );
+}
+
 function Identity({ me, registered, money, onDone }: { me?: RecipientKeys; registered?: boolean; money?: Money; onDone: () => void }) {
   const [job, setJob] = useState<Job>(idle);
   const [showSeed, setShowSeed] = useState(false);
+  const wallet = useSyncExternalStore(onWallet, walletState);
+  const join = async () => {
+    setJob({ state: "working", note: "Waiting for your wallet…" });
+    try { await connect(); setJob(idle); } catch (e) { setJob({ state: "failed", note: reason(e) }); }
+  };
   const publish = async () => {
     if (!me) return;
     setJob({ state: "working", note: "Publishing your receiving key…" });
@@ -173,10 +215,16 @@ function Identity({ me, registered, money, onDone }: { me?: RecipientKeys; regis
     <div className="panel" id="wallet">
       <div className="head"><h2>Wallet</h2></div>
       <dl className="facts">
-        <div><dt>Main wallet</dt><dd>{short(walletAddress)} · {money ? `${bnb(money.gas)} BNB for fees` : "…"}</dd></div>
+        <div><dt>Main wallet</dt><dd>{wallet.connected ? <>{short(walletAddress)} · {money ? `${bnb(money.gas)} BNB for fees` : "…"}</> : "not connected"}</dd></div>
         <div><dt>Receiving key</dt><dd>{me ? fingerprint(me.metaAddress) : "preparing…"}</dd></div>
-        <div><dt>Published</dt><dd>{registered === undefined ? "checking…" : registered ? "yes" : "not yet"}</dd></div>
+        <div><dt>Published</dt><dd>{!wallet.connected ? "connect to check" : registered === undefined ? "checking…" : registered ? "yes" : "not yet"}</dd></div>
       </dl>
+      {!wallet.connected && (
+        <>
+          <p className="explain">Connect a browser wallet on {cfg.network}. Network fees are paid in real BNB; the dollars are play money.</p>
+          <button className="primary" onClick={join} disabled={job.state === "working"}>Connect wallet</button>
+        </>
+      )}
       {registered === false && (
         <>
           <p className="explain">Publishing links your receiving key to your wallet so others can pay you by address.</p>
@@ -196,8 +244,14 @@ function Identity({ me, registered, money, onDone }: { me?: RecipientKeys; regis
 function Funds({ money, onDone }: { money?: Money; onDone: () => void }) {
   const [amount, setAmount] = useState("1000");
   const [job, setJob] = useState<Job>(idle);
+  const unlocking = useUnlock();
   const parsed = useMemo(() => parseUsd(amount), [amount]);
-  const problem = !parsed || parsed <= 0n ? "Enter an amount." : money && parsed > money.publicUsd ? `Your wallet holds $${usd(money.publicUsd)} in public dollars.` : undefined;
+  const problem = !parsed || parsed <= 0n ? "Enter an amount." : money && parsed > money.publicUsd ? (live && money.publicUsd === 0n ? "Get test dollars first." : `Your wallet holds ${usd(money.publicUsd)} in public dollars.`) : undefined;
+  const tap = async () => {
+    setJob({ state: "working", note: "Minting test dollars to your wallet…" });
+    try { await getTestDollars(); setJob({ state: "done", note: `${usd(FAUCET_AMOUNT)} test dollars added. They are public until you make them private.` }); onDone(); }
+    catch (e) { setJob({ state: "failed", note: reason(e) }); }
+  };
   const go = async () => {
     setJob({ state: "working", note: "Converting…" });
     try { await makePrivate(parsed!); setJob({ state: "done", note: `$${usd(parsed!)} is now private. You can now send test dollars.` }); onDone(); }
@@ -208,8 +262,12 @@ function Funds({ money, onDone }: { money?: Money; onDone: () => void }) {
       <div className="head"><h2>Your dollars</h2></div>
       <dl className="facts">
         <div><dt>Public</dt><dd>{money ? `$${usd(money.publicUsd)}` : "…"} <small>anyone can read this</small></dd></div>
-        <div><dt>Private</dt><dd>{money ? <Redacted reveal={`$${usd(money.privateUsd)}`} /> : "…"} <small>tap to reveal</small></dd></div>
+        <div><dt>Private</dt><dd>{!money ? "…" : money.privateUsd !== undefined ? <><Redacted reveal={`${usd(money.privateUsd)}`} /> <small>tap to reveal</small></>
+          : <><Redacted /> <button disabled={unlocking.job.state === "working"} onClick={async () => { if (await unlocking.go()) onDone(); }}>Sign to read</button></>}</dd></div>
       </dl>
+      <Status job={unlocking.job} />
+      {live && <><button disabled={!money || job.state === "working"} onClick={tap}>Get ${usd(FAUCET_AMOUNT)} test dollars</button>
+        <p className="explain">Play money with an open tap. It has no value.</p></>}
       <label htmlFor="wrap-amount">Make private (test dollars)</label>
       <input id="wrap-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       <button className="primary" disabled={!!problem || !money || job.state === "working"} onClick={go}>Make {parsed && !problem ? `$${usd(parsed)}` : ""} private</button>
@@ -227,7 +285,7 @@ function Send({ disabled, money, onDone }: { disabled: boolean; money?: Money; o
   const [job, setJob] = useState<Job>(idle);
   const parsed = useMemo(() => parseUsd(amount), [amount]);
   const problem = !isAddress(to) ? "Enter a wallet address." : !parsed || parsed <= 0n ? "Enter an amount."
-    : money && parsed > money.privateUsd ? (money.privateUsd === 0n ? "Make some dollars private first." : `You have $${usd(money.privateUsd)} private.`) : undefined;
+    : money?.privateUsd !== undefined && parsed > money.privateUsd ? (money.privateUsd === 0n ? "Make some dollars private first." : `You have ${usd(money.privateUsd)} private.`) : undefined;
   const name = isAddress(to) ? contactName(to) ?? short(to) : "";
   const reset = () => setStipend(undefined);
 
@@ -259,7 +317,7 @@ function Send({ disabled, money, onDone }: { disabled: boolean; money?: Money; o
         <div className="review">
           <dl className="facts">
             <div><dt>You send</dt><dd>${usd(parsed!)} to {name}</dd></div>
-            <div><dt>It goes out as</dt><dd>{OUTPUTS} new one-time accounts: 1 real, {OUTPUTS - 1} empty decoys owned by other users</dd></div>
+            <div><dt>It goes out as</dt><dd>{OUTPUTS} new one-time accounts: 1 real, {OUTPUTS - 1} empty decoys owned by other users{live && " (by the recipient, while nobody else has published a key)"}</dd></div>
             <div><dt>Chain shows</dt><dd>your wallet paid {OUTPUTS} accounts, amounts <Redacted width={5} />, recipient <Redacted width={6} /></dd></div>
             <div><dt>Fee money</dt><dd>{bnb(stipend * BigInt(OUTPUTS))} BNB, split evenly so each account can pay to move its funds later</dd></div>
           </dl>
@@ -305,9 +363,10 @@ function PaymentRow({ n, p, onDone }: { n: number; p: Payment; onDone: () => voi
         <span className="amt"><small>$</small>{usd(shown)}</span>
         <span className="meta">
           {empty ? "spent" : p.used ? "partly spent" : "unspent"}
-          {!empty && !p.used && p.claimedAmount !== undefined && p.claimedAmount !== p.balance && ` · sender's note said $${usd(p.claimedAmount)}`}
+          {p.unverified && !empty && " · amount from the sender's note"}
+          {!empty && !p.used && p.claimedAmount !== undefined && p.claimedAmount !== p.balance && ` · sender's note said ${usd(p.claimedAmount)}`}
         </span>
-        {!empty && mode === "closed" && (
+        {!empty && mode === "closed" && !live && (
           <span className="acts"><button onClick={() => open("person")}>Pay someone</button><button onClick={() => open("address")}>Move to an address</button></span>
         )}
       </div>
@@ -335,6 +394,7 @@ function PaymentRow({ n, p, onDone }: { n: number; p: Payment; onDone: () => voi
         </div>
       )}
       <Status job={job} />
+      {live && !empty && <p className="hint">Held in a one-time account only your seed controls. Moving it on opens when the post-quantum signature check is live on this network.</p>}
       <details className="where"><summary>Account details</summary><code>{p.account}</code></details>
     </li>
   );
