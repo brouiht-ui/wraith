@@ -1,0 +1,69 @@
+.project {margin-top:100px;scroll-margin-top:24px;line-height:1.55}
+.project a:hover {text-decoration:underline;text-underline-offset:5px;text-decoration-color:var(--stamp)}
+.briefLine,.specimenTitle,.checklist div,.briefRow li a {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.briefLine,.specimenTitle,.track {font:12px/1.6 var(--mono);letter-spacing:.07em;text-transform:uppercase}
+.briefLine {border-block:1px solid #444;padding:16px 0}
+.briefLine span:before {content:"";display:inline-block;background:var(--stamp);width:7px;height:7px;margin-right:10px}
+.intro,.briefRow {display:grid;grid-template-columns:1fr 1fr;gap:9%;padding:64px 0}
+.intro {align-items:center}
+.project p,.briefRow small,.specimen small {color:#bdbdbd;max-width:56ch}
+.project .track {color:#eee}
+.project h2 {font-size:clamp(44px,5vw,76px);line-height:1;letter-spacing:-.06em;margin:19px 0 25px}
+.project .walkLink {display:inline-block;border-bottom:1px solid var(--stamp);padding:10px 0 4px}
+.specimen {background:var(--paper);border:1px solid #444;padding:26px;min-width:0}
+.specimenTitle span+span,.briefRow p {color:var(--soft)}
+.viewSwitch {display:flex;margin:20px 0}
+.viewSwitch button {flex:1;padding:8px 4px;border-color:#404040}
+.viewSwitch button+button {border-left:0}
+.viewSwitch button[aria-pressed=true],.viewSwitch button[aria-pressed=true]:hover:enabled {background:#eee;color:#080808}
+.exampleTable {width:100%;border-collapse:collapse;table-layout:fixed;font:14px var(--mono)}
+.exampleTable th,.exampleTable td {text-align:left;padding-block:10px;border-bottom:1px solid var(--rule)}
+.exampleTable :is(th,td):first-child {width:25%;color:#bbb}
+.exampleTable :is(th,td):last-child {text-align:right;width:28%}
+.cover {display:inline-block;height:12px;width:min(78%,94px);background:#454545}
+.paid .exampleAmount:before {content:"+";color:var(--stamp);margin-right:3px}
+.specimen p {min-height:4.7em;margin-bottom:6px;color:#eee}
+.specimen small,.briefRow small {display:block;line-height:1.5;font-size:14px}
+.briefRow {border-top:1px solid #444;grid-template-columns:32% 1fr;scroll-margin-top:20px}
+.briefRow > * {min-width:0}
+.briefRow h3 {font-size:clamp(24px,2.4vw,36px);line-height:1.15;letter-spacing:-.045em;font-weight:500;margin:0}
+.briefRow ol,.checklist {margin:0;padding:0;list-style:none}
+.briefRow li {counter-increment:step}
+.briefRow li a {justify-content:start;padding:16px 0}
+.briefRow li:first-child a {padding-top:0}
+.briefRow li a:before {content:counter(step,decimal-leading-zero);font:13px var(--mono);color:#aaa;margin-right:10px}
+.briefRow li a span+span {margin-left:auto}
+.briefRow li a:hover {text-decoration:none;color:#fff}
+.briefRow li a:hover:before,.briefRow li a:hover span+span {color:var(--stamp)}
+.briefRow li,.briefRow details,.checklist div {border-bottom:1px solid var(--rule)}
+.briefRow summary,.briefRow li a {font:18px/1.4 Arial,sans-serif;color:#eee}
+.briefRow summary {padding:15px 0}
+.briefRow details:first-child summary {padding-top:0}
+.briefRow summary::marker {color:#aaa;font-size:.7em}
+.briefRow details[open] summary::marker {color:var(--stamp)}
+.briefRow details p {margin:0 0 18px}
+.briefRow pre {font:14px/1.65 var(--mono);padding:15px;background:#141414;white-space:pre-wrap;overflow-wrap:anywhere}
+.checklist div {padding:13px 0}
+.checklist div:first-child {padding-top:0}
+.checklist dt {font-size:15px;color:#ccc}
+.checklist dd {text-align:right;max-width:48%}
+.checklist a {text-decoration:underline;text-underline-offset:4px}
+@media (prefers-reduced-motion:no-preference) {
+ .page[data-paused="false"] .exampleAmount {display:inline-block;animation:open .3s ease-out}
+}
+@media(max-width:950px){
+ .intro,.briefRow {gap:5%}
+}
+@media(max-width:760px){
+ .project {margin-top:64px}
+ .intro,.briefRow {grid-template-columns:minmax(0,1fr);gap:26px;padding:36px 0}
+ .specimen {padding:16px}
+ .briefLine,.specimenTitle,.track {font-size:11px;letter-spacing:0}
+ .viewSwitch button {font-size:13px}
+ .briefRow li a:before {margin:0}
+ .checklist dd {font-size:12px}
+ .checklist dt {font-size:14px}
+}
+@media(max-width:380px){
+ .exampleTable th {font-size:11px}
+}

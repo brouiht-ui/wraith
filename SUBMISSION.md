@@ -1,14 +1,14 @@
 # Hackathon submission checklist
 
-BNB Chain Privacy Hackathon, HackQuest. Closes Jan 15, 2027 (check the Zama track page for its own deadline). Last updated Dec 19, 2026.
+BNB Chain Privacy Hackathon, HackQuest. [Zama track deadline](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon) is January 15, 2027 at 23:59 UTC. Last updated Dec 19, 2026.
 
 ## The four required links
 
 | Link | Status | What is left |
 |---|---|---|
-| Project codebase | Repo exists, **private** | Make it public (or add the judges), after the rename |
+| Project codebase | [GitHub](https://github.com/brouiht-ui/wraith), public | Rename |
 | App website | **Not hosted.** Runs locally only | Deploy contracts to BNB testnet, wire Zama's relayer SDK and a wallet connection, host the app |
-| X post introducing the product | **Not written** | Needs the name and artwork |
+| X post introducing the product | Draft below | Confirm name, publish thread and add its URL |
 | Video pitch | **Not made** | Zama asks for about 3 minutes; record once testnet works |
 
 ## Zama track requirements
@@ -39,3 +39,47 @@ BNB Chain Privacy Hackathon, HackQuest. Closes Jan 15, 2027 (check the Zama trac
 4. Host the app. Rename. Make the repo public.
 5. Swap screen, auditor disclosure, cover spends (in that order, as time allows).
 6. X post, video, submit.
+
+## Project information for HackQuest
+
+**Working title** — Private Balance for BNB
+
+**Track** — Zama — Confidential Onchain Finance
+
+**Tagline** — Send confidential payments to one-time accounts on BNB Chain.
+
+**Category** — Payments, wallet infrastructure, privacy
+
+**Logo** — [Project mark](app/public/mark.png)
+
+### Problem and audience
+
+Paying a contractor from a public wallet can expose their rate and make repeat payments easy to follow. Even when a token hides the amount, a recurring address can identify the recipient. We want wallet developers to be able to protect both parts of a payment.
+
+### Product
+
+Private Balance pairs confidential tokens with fresh receiving accounts. A sender converts test dollars into their confidential equivalent. Each wallet payment produces four shuffled outputs. One carries the payment and three carry encrypted zeros. All four receive the same gas stipend. The recipient scans announcements locally and signs an onward payment for a relayer to submit.
+
+### How Zama is used
+
+The payment router operates on encrypted ERC-7984 amounts. The token contract updates balances without requiring the app to publish the amount of each output. The intended access policy lets holders decrypt their balances and transfer participants read their own transfer amounts. The wallet verifies incoming value against the balance because a sender can write an inaccurate memo.
+
+### What remains public
+
+The initial conversion amount, sending account, token contract, transaction time, output addresses and gas stipends remain visible. A later spend can suggest which output held value. Relayed spends currently have one output. Anyone running the local test node can read the test amounts. The design offers no guarantee of anonymity.
+
+### Implementation and readiness
+
+Solidity, Foundry, OpenZeppelin Confidential Contracts, Zama FHEVM, TypeScript, React, Vite and viem. The SDK uses ML-KEM-768 for payment discovery and ML-DSA-65 for signatures. The custom derivation is experimental and unaudited. The Windows demo uses a local FHE test environment and simulated chain verification. The BSC testnet deployment, native signature verification and authorized decryption on the live network still require validation. Only test funds are supported.
+
+### Reproduction
+
+Follow [README](README.md) to start the local chain and app. Publish a receiving key, check the incoming test payment, then compare the four public outputs with your inbox. Convert test dollars and review a send. Pay onward from a received account and inspect the relayer entry. Use the [design notes](LAYER-DESIGN.md) for limitations.
+
+## Introductory X thread draft
+
+1/ Paying a contractor onchain can reveal their rate and connect months of payments. We built a local prototype for BNB Chain that pairs encrypted amounts with a new receiving account for every payment.
+
+2/ One wallet send creates four outputs. One carries the payment and the others carry encrypted zeros. Each gets the same gas stipend. Recipients scan announcements on their own device.
+
+3/ The public ledger still shows addresses and timing. Spending later can offer clues. Our local demo uses simulated encryption infrastructure, and we still need to validate the flow on BSC testnet for the Zama track.

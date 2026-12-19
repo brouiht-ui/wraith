@@ -1,0 +1,113 @@
+/* A single ruled sheet, from the intro through the final index. */
+#top {--dots:url("data:image/svg+xml,%3Csvg width='16' height='16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='%23262626' d='M7 7h1.5v1.5H7z'/%3E%3C/svg%3E")}
+.boot {position:fixed;inset:0;z-index:20;isolation:isolate}
+.boot canvas {position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.boot div,.boot button {position:absolute;background:#090909;font:12px var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.boot div {left:3%;top:65%;border:1px solid #444;padding:10px}
+.boot div:before {content:"";display:inline-block;width:7px;height:7px;background:var(--stamp);margin-right:10px}
+.boot button {bottom:24px;right:3%}
+.page:has(.boot) .pitch h1 {animation-delay:1.55s}
+.page:has(.boot) .landing .sequence li {animation-play-state:paused}
+.page :is(.statement,.overview,.notice,.chapter,.grid,.project) {width:100%;margin:0;border:1px solid var(--rule);border-top:0}
+.statement {position:relative;background:#090909}
+.pin {position:relative;display:grid;place-items:center;min-height:70svh;text-align:center;overflow:hidden;padding:32px var(--pad)}
+.pin canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pin h2,.pin p {position:relative;text-wrap:balance;font:600 clamp(38px,7vw,114px)/.95 Pixelify,monospace;letter-spacing:-.05em}
+.pin em,.pin strong,.pin h2 span,.walletTitle h2 span,.project h3 span,.typeSign span {color:var(--stamp);font-style:normal}
+.pin p {max-width:31ch;font-size:clamp(22px,3vw,54px);line-height:1.1;margin:24px 0}
+.page .overview {display:grid;grid-template-columns:1fr 1fr;padding:0;min-height:0;align-items:stretch}
+.walletTitle,.balance {padding:clamp(28px,5vw,84px) var(--pad);min-width:0}
+.walletTitle {width:100%;background-image:var(--dots);display:grid;gap:14px;align-content:center}
+.walletTitle h2,.chapter h2,.page .project h3 {font:600 clamp(44px,6vw,104px)/.95 Pixelify,monospace;text-transform:uppercase;letter-spacing:-.055em}
+.walletTitle>span,.walletTitle a,.chapter a,.page .panel .head:before,.endSheet>a:last-child {font:12px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:#bcbcbc}
+.walletTitle a:hover,.chapter a:hover,.endSheet a:hover {color:var(--stamp)}
+.balance {border-left:1px solid var(--rule);justify-content:center;align-items:start;text-align:left}
+.page .notice {padding:12px var(--pad)}
+.chapter,.page .briefLine {display:flex;align-items:center;justify-content:space-between;padding:18px var(--pad);gap:10px}
+.chapter {scroll-margin-top:12px}
+.chapter h2 {font-size:clamp(32px,4vw,70px)}
+.page .grid {grid-template-columns:minmax(0,40%) minmax(0,60%);gap:0;align-items:stretch}
+.page .col {gap:0;display:flex;flex-direction:column}
+.col.wide {border-left:1px solid var(--rule);margin:0}
+.page .panel {padding:var(--pad);border-bottom:1px solid var(--rule)}
+.page .panel:last-child {border-bottom:0}
+.page .panel .head {justify-content:start;align-items:center;gap:12px}
+.page .panel .head:before {color:var(--stamp)}
+.page .head .total {margin-left:auto;font:11px var(--mono);text-transform:uppercase}
+#wallet .head:before {content:"01"}
+#funds .head:before {content:"02"}
+#send .head:before {content:"03"}
+#received .head:before {content:"04"}
+#record .head:before {content:"05"}
+.page button.primary,.page .panel button:not(.bar,.lifted),.viewSwitch button {font:600 13px var(--mono)}
+.page button.primary {background:#b3261a;color:white;border:1px solid #b3261a}
+.page button.primary:not(.bar,.lifted,.balanceToggle):hover:enabled {color:black;background:#fff}
+.page .project {padding:0;scroll-margin-top:0}
+.page .project .briefLine {border:0;border-bottom:1px solid var(--rule);min-height:70px}
+.page .intro,.page .briefRow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;align-items:stretch;padding:0}
+.intro>div,.briefRow>:first-child {background-image:var(--dots)}
+.page .intro>*,.page .briefRow>* {padding:clamp(32px,5vw,76px) var(--pad);margin:0}
+.page .intro>:last-child,.page .briefRow>:last-child {border:0;border-left:1px solid var(--rule)}
+.page .intro h2,.page .briefRow h3 {font-size:clamp(36px,5.25vw,90px)}
+.page .intro p:not(.track),.page .briefRow p {font-size:clamp(16px,1.4vw,22px);line-height:1.34;letter-spacing:-.02em;color:#d0d0d0}
+.page .briefRow h3 {align-self:stretch}
+.page .briefRow li a,.page .briefRow summary {font-size:clamp(18px,1.85vw,32px);letter-spacing:-.04em}
+.page .briefRow summary {padding-block:22px}
+.page .briefRow details:first-child summary {padding-top:0}
+.page .briefRow li a {padding-block:24px}
+.page .briefRow li:first-child a {padding-top:0}
+.page .briefRow li small {letter-spacing:normal;margin-top:8px}
+.page .briefRow li a:before {font:500 24px Pixelify,monospace;color:var(--stamp)}
+.page .briefRow li:last-child,.page .briefRow details:last-child {border-bottom:0}
+.page .checklist dt {font-family:var(--mono)}
+.endSheet {border-top:1px solid var(--rule);overflow:hidden}
+.typeSign {display:block;text-align:center;font:600 min(11vw,178px)/1 Pixelify,monospace;letter-spacing:-.075em;padding:4vw 0;background-image:var(--dots)}
+.endSheet>div {display:grid;grid-template-columns:2fr 1fr 1fr;border-block:1px solid var(--rule)}
+.endSheet>div>* {margin:0;padding:var(--pad)}
+.endSheet>div>div {display:grid;gap:10px;border-left:1px solid var(--rule);font:13px var(--mono)}
+.endSheet b {color:#aaa;text-transform:uppercase;font-weight:400;margin-bottom:10px}
+.endSheet>a:last-child {display:block;padding:18px var(--pad)}
+@media(max-width:900px) {
+ .page .grid {grid-template-columns:minmax(0,42%) minmax(0,58%)}
+ .page .balance .actions a {min-width:0}
+ .page .panel .head {gap:7px}
+}
+@media(max-width:760px) {
+ .page .overview,.page .grid,.page .intro,.page .briefRow {display:block}
+ .page .balance,.col.wide,.page .intro>:last-child,.page .briefRow>:last-child {border-left:0;border-top:1px solid var(--rule)}
+ .walletTitle {padding-block:24px}
+ .page .panel {padding-block:26px}
+ .page .balance {align-items:center}
+ .page .amountLine {max-width:100%}
+ .page .masked {width:clamp(92px,32vw,150px)}
+ .page .briefRow h3 br {display:none}
+ .page .briefRow h3 br:after {content:" "}
+ .page .briefRow h3 {font-size:clamp(30px,7vw,48px)}
+ .page .chapter a {font-size:10px}
+ .page .briefRow>div>h3 {overflow-wrap:anywhere}
+ .page .intro>* , .page .briefRow>* {padding-block:24px}
+ .page .endSheet>div {grid-template-columns:1fr 1fr}
+ .endSheet>div>p {grid-column:span 2;border-bottom:1px solid var(--rule)}
+ .endSheet>div>div:first-of-type {border-left:0}
+ .endSheet>div>div {font-size:12px;padding:14px}
+ .pin {min-height:56svh}
+}
+@media(prefers-reduced-motion:no-preference) {
+ @supports(animation-timeline:view()) {
+  .page[data-paused="false"] .statement {height:175svh;view-timeline-name:--pass}
+  .page[data-paused="false"] .pin {position:sticky;top:0;height:100svh;grid-template-areas:"message"}
+  .page[data-paused="false"] .pin :is(h2,p) {grid-area:message;animation:passTitle linear both;animation-timeline:--pass;animation-range:contain 0% contain 100%}
+  .page[data-paused="false"] .pin p {animation-name:passCopy}
+  .page[data-paused="false"] .pin em {display:inline-block;animation:passSecond linear both;animation-timeline:--pass;animation-range:entry 50% contain 28%}
+  .page[data-paused="false"] :is(.intro>*,.briefRow>*,.endSheet>*,.walletTitle,.chapter,.briefRow li,.briefRow details,.checklist>div):not(:focus-within,:target) {
+    animation:print-in ease-out both;animation-timeline:view();animation-range:entry 0% entry 75%;
+  }
+  .page[data-paused="false"] .endSheet .typeSign {animation-name:sign-in}
+  @keyframes print-in {from {opacity:.55;translate:0 24px}to {opacity:1;translate:0 0}}
+  @keyframes sign-in {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}
+  @keyframes passSecond {from {opacity:0;translate:0 36px}to {opacity:1;translate:0 0}}
+  @keyframes passTitle {0%,30% {opacity:1;transform:scale(1)} 52%,100% {opacity:0;transform:scale(1.13) translateY(-35px)}}
+  @keyframes passCopy {0%,48% {opacity:0;translate:0 40px} 72%,100% {opacity:1;translate:0 0}}
+ }
+}
+@media(prefers-reduced-motion:reduce) {.boot,.pin canvas {display:none}}
