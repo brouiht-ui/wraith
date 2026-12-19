@@ -23,6 +23,21 @@ Built for the BNB Chain Privacy Hackathon (Dec 15, 2026 to Jan 15, 2027), Zama t
 
 The full design, threat model and prior art are in [LAYER-DESIGN.md](LAYER-DESIGN.md). The key derivation is specified in [DESIGN.md](DESIGN.md).
 
+## Agent wallets
+
+`contracts/src/AgentAllowance.sol` holds a budget for an AI agent. The owner funds it with private dollars and sets a daily limit. The balance, the limit and every amount are encrypted, and the limit is checked on the encrypted numbers. A payment over the limit sends an encrypted zero instead of failing, so the chain cannot tell a limit was hit. The owner can read everything their agent did, pause it, and take the money back.
+
+`agent/` is a small tool server (MCP) that gives any agent four tools: `wallet_balance`, `wallet_pay`, `wallet_received`, `wallet_history`. See [agent/README.md](agent/README.md).
+
+Limits specific to agents:
+
+- The agent's signing address, the times it pays and the one-time accounts it pays are public. So is the pause switch.
+- The day is a fixed 24-hour window, so an agent can spend one limit just before it ends and another just after.
+- A blocked payment still costs the agent its network fee and the BNB stipends, and the recipient still gets a memo claiming the amount. Recipients must read the balance, not the memo.
+- Money an agent receives lands in its own one-time accounts, outside the owner's limit.
+- There is no way to change an allowance's agent address. If the key leaks: pause, withdraw, create a new one.
+- The app has no agent screens wired to the contract yet.
+
 ## Run it
 
 Needs Node 24+ and [Foundry](https://getfoundry.sh) (for the local chain).
@@ -39,9 +54,10 @@ In the app: publish your receiving key (a welcome payment of 250 test dollars ar
 
 ```sh
 npm run test:sdk         # 6 tests: key derivation, signatures, memos
-npm run test:e2e         # 7 tests: scan, relay, and the full encrypted path on a local chain
+npm run test:e2e         # 13 tests: scan, relay, the encrypted path and agent allowances on a local chain
+npm test -w agent        # 6 tests: the agent wallet tool server
 cd contracts && forge soldeer install && cd ..
-npm run test:contracts   # 20 tests: accounts, send router with decoys, batch swap
+npm run test:contracts   # 59 tests: accounts, send router with decoys, batch swap, agent allowance (39, with attack tests)
 ```
 
 ## What is real and what is a stand-in
@@ -70,6 +86,7 @@ So today the demo proves the contracts, proofs, decoys, scanning and relaying fi
 ```
 sdk/        key derivation, scanner, send builder, relayer client
 contracts/  Solidity (Foundry): StealthAccount, SendRouter, ConfidentialWrapper, BatchSwap
+agent/      tool server that gives an AI agent a private wallet
 relayer/    HTTP relayer, local demo chain, end-to-end tests
 app/        web app (Vite, React, viem)
 ```

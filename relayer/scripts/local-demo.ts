@@ -15,7 +15,8 @@ import { concat, createPublicClient, createTestClient, createWalletClient, hexTo
 import { privateKeyToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { accountAbi, executeHash, registryAbi, stealthAddress } from "../../sdk/src/account.ts";
-import { encryptAmounts } from "../../sdk/src/fhe-local.ts";
+import { agentPay, createAllowance } from "../../sdk/src/agent.ts";
+import { encryptAmounts, readLocal } from "../../sdk/src/fhe-local.ts";
 import { buildSend } from "../../sdk/src/send.ts";
 import { generateRecipient, verify } from "../../sdk/src/stealth.ts";
 import { erc20Abi, routerAbi, wrapperAbi } from "../../sdk/src/token.ts";
@@ -34,6 +35,13 @@ const deployer = privateKeyToAccount(key("deployer"));
 const relayerAcct = privateKeyToAccount(key("relayer"));
 const devWalletKey = key("your wallet");
 const contacts = ["Mara", "Idris", "Wen"].map((name) => ({ name, account: privateKeyToAccount(key(name)), keys: generateRecipient(hexToBytes(key(name + " seed"))) }));
+
+// Two demo AI agents Mara gives a private budget to. Same kind of throwaway key as above: the
+// signing key, the receiving-key seed and the note key all come from the label.
+const agents = [
+  { name: "Research agent", funds: 500n, dailyLimit: 100n },
+  { name: "Price feed agent", funds: 200n, dailyLimit: 50n },
+].map((a) => ({ ...a, key: key(a.name), account: privateKeyToAccount(key(a.name)), seedHex: key(a.name + " seed"), keys: generateRecipient(hexToBytes(key(a.name + " seed"))), noteKey: key(a.name + " note key"), id: 0n }));
 
 const artifact = (name: string) => JSON.parse(readFileSync(new URL(`../../contracts/out/${name}.sol/${name}.json`, import.meta.url), "utf8"));
 const creationCode = artifact("StealthAccount").bytecode.object as Hex;
@@ -100,6 +108,26 @@ for (const c of contacts) {
 }
 const STIPEND = parseEther("0.02");
 
+// Agent allowances: Mara funds a private budget for each demo agent, and the agents publish
+// receiving keys of their own so they can pay each other.
+const allowance = await deploy("AgentAllowance", [privateUsd, announcer]);
+const encrypt = (x: Parameters<typeof encryptAmounts>[1]) => encryptAmounts(publicClient, x);
+const read = (handle: Hex) => readLocal(publicClient, handle);
+for (const a of agents) {
+  a.id = (await createAllowance(wallet(contacts[0]!.account), publicClient, { allowance, token: privateUsd, encrypt, agent: a.account.address, funds: a.funds * UNIT, dailyLimit: a.dailyLimit * UNIT, gas: parseEther("1") })).id;
+  await mined(await wallet(a.account).writeContract({ address: registry, abi: registryAbi, functionName: "register", args: [toHex(a.keys.metaAddress)] }));
+}
+// A little history: the research agent buys data from the price feed agent. The third payment
+// would take the day's spending past the limit of 100, so it goes out carrying zeros.
+const [research, priceFeed] = [agents[0]!, agents[1]!];
+for (const [amount, purpose] of [[12_500_000n, "Market data, 40 calls"], [30n * UNIT, "Historical prices, one month"], [80n * UNIT, "Full order book archive"]] as const) {
+  await agentPay(wallet(research.account), publicClient, {
+    allowance, id: research.id, encrypt, read, factory, accountCreationCode: creationCode,
+    recipient: priceFeed.keys.metaAddress, amount, decoys: contacts.map((c) => c.keys.metaAddress), stipendEach: STIPEND,
+    noteKey: research.noteKey, note: { to: priceFeed.name, purpose },
+  });
+}
+
 const relayer = createRelayer({ publicClient, walletClient: wallet(relayerAcct), account: relayerAcct, chain, factory, accountCreationCode: creationCode });
 
 /** Stand-in for the chain's own signature check: verify for real, then teach the mock. */
@@ -115,7 +143,7 @@ async function oracle(body: { calls: { to: Address; value: string; data: Hex }[]
 
 // Welcome payment: when someone new registers, Mara pays them, so the inbox has something in it.
 const mara = contacts[0]!;
-const welcomed = new Set<string>(contacts.map((c) => c.account.address.toLowerCase()));
+const welcomed = new Set<string>([...contacts, ...agents].map((c) => c.account.address.toLowerCase()));
 publicClient.watchContractEvent({
   address: registry, abi: registryAbi, eventName: "Registered", pollingInterval: 500,
   onLogs: async (logs) => {
@@ -125,7 +153,7 @@ publicClient.watchContractEvent({
       welcomed.add(owner);
       // 250 private dollars to the newcomer, hidden among three zero-value decoys.
       const send = await buildSend({
-        encrypt: (x) => encryptAmounts(publicClient, x), router, factory, accountCreationCode: creationCode, sender: mara.account.address,
+        encrypt, router, factory, accountCreationCode: creationCode, sender: mara.account.address,
         recipient: hexToBytes(log.args.metaAddress!), amount: 250n * UNIT,
         decoys: [contacts[1]!, contacts[2]!, contacts[1]!].map((c) => c.keys.metaAddress),
       });
@@ -157,4 +185,8 @@ writeFileSync(OUT_FILE, JSON.stringify({
   announcer, factory, registry, accountCreationCode: creationCode, startBlock: 0,
   usd, privateUsd, router, fheMode: "local-stand-in", devWalletKey,
   contacts: contacts.map((c) => ({ name: c.name, address: c.account.address })),
+  // Throwaway local-chain keys, like devWalletKey: the app signs as the demo agents and as their owner.
+  allowance,
+  agents: agents.map((a) => ({ name: a.name, id: a.id.toString(), address: a.account.address, key: a.key, seedHex: a.seedHex, noteKey: a.noteKey, owner: "Mara" })),
+  ownerKeys: { Mara: key("Mara") },
 }, null, 2));

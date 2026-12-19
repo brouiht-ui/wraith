@@ -31,6 +31,10 @@ BNB Chain Privacy Hackathon, HackQuest. [Zama track deadline](https://www.hackqu
 
 - Dec 21, 2026 06:30 UTC: the `0x71` precompile reaches BNB testnet. First chance to test real post-quantum signatures on chain.
 
+## Agent wallets (added Dec 19)
+
+Built and tested on the local chain: the `AgentAllowance` contract (39 tests; attack testing found and fixed two bugs, a reentrancy through the stipend call and a missing decrypt permission), `sdk/src/agent.ts`, the `agent/` tool server, and seeded demo agents. Not done: agent screens in the app (the front end is being built against a mock in `app/src/agents.ts`), testnet deployment, and a measurement of Zama's per-transaction compute cap on a 4-output `pay`.
+
 ## Build order from here
 
 1. Testnet deploy, then swap the app's encrypt/read functions to Zama's relayer SDK.
