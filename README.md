@@ -4,7 +4,7 @@
 
 **Private balances for people and AI agents on BNB Chain.**
 
-[X: @WraithBNB](https://x.com/WraithBNB) · [GitHub](https://github.com/brouiht-ui/wraith) · [BNB Chain Privacy Hackathon](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon) · [Design](LAYER-DESIGN.md) · [Submission status](SUBMISSION.md)
+[Website](https://wraith-bnb.netlify.app) · [X: @WraithBNB](https://x.com/WraithBNB) · [GitHub](https://github.com/brouiht-ui/wraith) · [BNB Chain Privacy Hackathon](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon) · [Design](LAYER-DESIGN.md) · [Submission status](SUBMISSION.md)
 
 Hold and send money on BNB Chain where the amount is encrypted, the recipient is a fresh one-time account nobody can tie to them, and every payment is hidden among decoys. Give an AI agent a budget nobody can see, with a daily limit it cannot break. The account signatures are post-quantum.
 
@@ -99,6 +99,7 @@ app/        web app (Vite, React, viem)
 
 ## Links
 
+- Website: [wraith-bnb.netlify.app](https://wraith-bnb.netlify.app). The hosted page shows the product and docs; the wallet and agent screens need the local chain running on your machine until the testnet deployment.
 - X: [@WraithBNB](https://x.com/WraithBNB)
 - Code: [github.com/brouiht-ui/wraith](https://github.com/brouiht-ui/wraith)
 - Hackathon: [BNB Chain Privacy Hackathon on HackQuest](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon), Zama track
