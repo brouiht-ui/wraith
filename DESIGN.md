@@ -1,76 +1,78 @@
-# Wraith: post-quantum stealth accounts for BNB Chain
+# Wraith：BNB Chain 上的后量子隐身账户
 
-Status 2026-12-18: core cryptography prototyped and tested (`sdk/`, 6/6 tests). Contracts, scanner and app not built.
+[English](DESIGN.en.md)
 
-## The problem
+状态（2026-12-18）：核心密码学已完成原型并通过测试（`sdk/`，6/6 项测试）。合约、扫描器和应用尚未构建。
 
-Stealth addresses (ERC-5564, Umbra, Fluidkey) let someone be paid at a fresh address nobody can link to them. They rest on elliptic-curve maths. A quantum computer breaks that maths, and for privacy the break is retroactive: the recipient's public meta-address is on-chain forever, so anyone who records the chain today can later recover the viewing key and link every past payment. A signature scheme can be migrated before quantum computers arrive. Privacy that was recorded cannot.
+## 问题
 
-The draft standard ERC-8441 (Aug 2026) fixes half of this: it adds ML-KEM to the announcement so payments cannot be discovered by a quantum adversary. It leaves spending on secp256k1 and says a post-quantum spending key needs "a later and separate migration".
+隐身地址（ERC-5564、Umbra、Fluidkey）让人可以在一个全新的地址收款，而且没有人能把这个地址与收款人关联起来。它们建立在椭圆曲线数学之上。量子计算机可以攻破这套数学，而对隐私来说，这种攻破是可以追溯的：收款方的公开元地址永久留在链上，所以今天把链记录下来的任何人，日后都可以恢复出查看密钥，并把过去的每一笔付款关联起来。签名方案可以赶在量子计算机出现之前迁移；已经被记录下来的隐私却不能。
 
-BNB Chain's Hooke hardfork (BEP-736; BSC testnet 2026-12-21 06:30 UTC, mainnet targeted mid to late January 2027) adds a precompile at `0x71` that verifies standard ML-DSA-65 signatures for 9,000 gas. That makes the missing half buildable.
+标准草案 ERC-8441（2026 年 8 月）解决了其中一半：它在公告中加入 ML-KEM，使量子攻击者无法发现付款。但支出仍然留在 secp256k1 上，草案并表示后量子支出密钥需要“a later and separate migration”（日后另行进行的迁移）。
 
-## What is new
+BNB Chain 的 Hooke 硬分叉（BEP-736；BSC 测试网 2026-12-21 06:30 UTC，主网目标时间为 2027 年 1 月中下旬）在 `0x71` 加入一个预编译合约，用 9,000 gas 验证标准的 ML-DSA-65 签名。缺失的那一半因此可以构建出来。
 
-One-time stealth spending keys that a sender can derive from public information and that verify under the unmodified ML-DSA-65 verifier, so they work with the chain precompile as shipped.
+## 新在哪里
 
-This is hard because ML-DSA public keys are rounded, and rounding breaks the "add an offset to the public key" trick stealth addresses rely on. Earlier work either changes the verifier (Eaton, Stebila, Stracovsky 2021), leaves the signature scheme unspecified (Mikić et al. 2025), or supports only hardened derivation (Project Eleven 2026, Quantus QIP-0002).
+一次性的隐身支出密钥：付款方可以根据公开信息派生出它，而且它能在未经修改的 ML-DSA-65 验证器下通过验证，因此可以直接配合链上现成的预编译合约使用。
 
-The construction:
+难点在于 ML-DSA 的公钥经过舍入，而舍入会破坏隐身地址所依赖的“给公钥加上一个偏移量”的技巧。此前的工作要么修改验证器（Eaton、Stebila、Stracovsky 2021），要么没有指明签名方案（Mikić 等 2025），要么只支持硬化派生（Project Eleven 2026、Quantus QIP-0002）。
 
-1. Everyone shares one public matrix `A`, expanded from a fixed nothing-up-my-sleeve seed.
-2. The recipient samples spending secrets `s1, s2` with coefficients in [-2, 2] and publishes the **unrounded** `t = A·s1 + s2` plus an ML-KEM-768 key. This is the meta-address (5,600 bytes).
-3. The sender encapsulates to the ML-KEM key, derives a small offset `h1, h2` in [-2, 2] from the shared secret, computes `t' = t + A·h1 + h2`, and only then rounds. The result is a standard 1,952-byte ML-DSA-65 public key.
-4. The recipient decapsulates, derives the same offset, and holds `s1+h1, s2+h2`. These stay inside ML-DSA-65's [-4, 4] bound, so the one-time secret key is a well-formed FIPS 204 secret key. Any standard signer signs with it and any standard verifier accepts the result.
+构造如下：
 
-Halving the secret range is what makes the sum land inside the standard bound. To our knowledge this combination is new; the closest work to check before claiming it publicly is Blockstream's DilithiumRKS (ePrint 2026/1628, HD wallets) and SPIRIT (CCS 2023, stealth signatures from Dilithium and Kyber).
+1. 所有人共用一个公开矩阵 `A`，它由一个固定的“袖中无物”（nothing-up-my-sleeve）种子展开而来。
+2. 收款方采样支出秘密值 `s1, s2`，其系数在 [-2, 2] 之内，并公布**未经舍入**的 `t = A·s1 + s2` 以及一个 ML-KEM-768 密钥。这就是元地址（5,600 字节）。
+3. 付款方对该 ML-KEM 密钥进行封装，从共享密钥派生出一个取值在 [-2, 2] 之内的小偏移量 `h1, h2`，计算 `t' = t + A·h1 + h2`，到这一步才进行舍入。结果是一个标准的 1,952 字节 ML-DSA-65 公钥。
+4. 收款方解封装，派生出同样的偏移量，并持有 `s1+h1, s2+h2`。它们仍然落在 ML-DSA-65 的 [-4, 4] 界限之内，所以这个一次性私钥是一个格式合规的 FIPS 204 私钥。任何标准签名器都可以用它签名，任何标准验证器都会接受签名结果。
 
-## What gets built
+正是把秘密值的取值范围减半，才让两者之和落在标准界限之内。据我们所知，这种组合是新的；在公开作出这一声明之前，最需要对照核查的相近工作是 Blockstream 的 DilithiumRKS（ePrint 2026/1628，HD 钱包）和 SPIRIT（CCS 2023，基于 Dilithium 和 Kyber 的隐身签名）。
 
-| Piece | What it does |
+## 要构建的部分
+
+| 组成部分 | 作用 |
 |---|---|
-| `sdk/` (TypeScript) | Meta-address generation, sender derivation, recipient scanning, signing. Core is done. |
-| `WraithRegistry` | Maps an account to its meta-address (or a hash of it, with the bytes in calldata). |
-| `WraithAnnouncer` | Emits the 1,088-byte ML-KEM ciphertext, a 1-byte view tag and the stealth address. ERC-5564-shaped. |
-| `WraithAccount` + factory | Counterfactual CREATE2 smart account keyed on `keccak256(stealthPublicKey)`. Spends are authorized by `0x71`. Implements ERC-1271. No ECDSA owner anywhere. |
-| Relayer | Submits the first spend so the recipient never funds the stealth account from a linked wallet. Paid from the stealth balance. |
-| Scanner | Watches announcements, filters by view tag, recovers keys locally. |
-| Demo app | Send to a meta-address, watch it arrive, spend it with a post-quantum signature. |
+| `sdk/`（TypeScript） | 元地址生成、付款方派生、收款方扫描、签名。核心部分已完成。 |
+| `WraithRegistry` | 把账户映射到它的元地址（或元地址的哈希，字节数据放在 calldata 中）。 |
+| `WraithAnnouncer` | 发出 1,088 字节的 ML-KEM 密文、1 字节的视图标签（view tag）和隐身地址。结构仿照 ERC-5564。 |
+| `WraithAccount` + 工厂合约 | 反事实（counterfactual）的 CREATE2 智能账户，以 `keccak256(stealthPublicKey)` 为键。支出由 `0x71` 授权。实现 ERC-1271。任何地方都没有 ECDSA 持有人。 |
+| 中继方 | 代为提交第一笔支出，收款方因此永远不必从可被关联的钱包向隐身账户注资。费用从隐身账户的余额中支付。 |
+| 扫描器 | 监听公告，按视图标签过滤，在本地恢复密钥。 |
+| 演示应用 | 向一个元地址发送，看着它到账，再用后量子签名把它花掉。 |
 
-## Hackathon fit
+## 与黑客松的契合
 
-There is no general or post-quantum prize; every prize belongs to a sponsor track, and whether one project may enter several is not stated.
+这次没有通用奖项，也没有后量子奖项；每个奖项都属于某个赞助方组别，而一个项目能否同时参加多个组别并未说明。
 
-- **Zama ($10K), primary.** Pay a stealth account in cUSDC (ERC-7984). The amount is hidden by FHE, the recipient by the stealth derivation, and spending is authorized by ML-DSA. FHE is lattice-based too, so the whole payment is post-quantum. Zama's user decryption accepts contract accounts through ERC-1271 with a 250,000-gas cap; an ML-DSA check through `0x71` costs about 53k calldata plus 9k, so it should fit. This is inferred from SDK source and not yet tested.
-- **Nym ($10K), secondary.** Route announcement scanning and spend submission through the mixnet so IP and timing do not undo the stealth. Needs the track's routing report.
+- **Zama（$10K），主要目标。** 用 cUSDC（ERC-7984）向隐身账户付款。金额由 FHE 隐藏，收款方由隐身派生隐藏，支出由 ML-DSA 授权。FHE 同样基于格，所以整笔付款都是后量子的。Zama 的用户解密通过 ERC-1271 接受合约账户，gas 上限为 250,000；经 `0x71` 进行一次 ML-DSA 检查的成本约为 53k 的 calldata 加 9k，应该在上限之内。这一点是从 SDK 源码推断出来的，尚未测试。
+- **Nym（$10K），次要目标。** 让公告扫描和支出提交都经由混合网络（mixnet）路由，避免 IP 和时间信息抵消隐身效果。需要该组别的路由报告。
 
-## Caveats that must be stated
+## 必须说明的注意事项
 
-1. No formal security proof for this exact scheme. An independent review found it correct and found no attack, with a random-oracle proof sketch only.
-2. Security is below ML-DSA-65's nominal category 3: roughly 160–170 bits classical by interpolation, not yet run through the lattice estimator.
-3. The shared matrix concentrates risk: one lattice precomputation applies to every user.
-4. A leaked one-time secret key plus the viewing key or the sender's knowledge reveals the master spending key. ERC-5564 has the same property.
-5. Key generation is not FIPS 204 key generation. Verification is.
-6. Single-hop derivation only.
-7. Gas funding, timing and amounts can still link payments. The relayer and the Zama and Nym integrations address these; they are not solved by the cryptography.
-8. Unaudited; side channels unaddressed. Testnet only.
+1. 这个具体方案没有形式化的安全性证明。一次独立评审认为它是正确的，没有发现攻击，但只有一份随机预言机（random oracle）证明梗概。
+2. 安全性低于 ML-DSA-65 名义上的第 3 类（category 3）：按插值估算，经典安全强度大约为 160–170 比特，尚未用 lattice estimator 跑过。
+3. 共用矩阵使风险集中：一次格预计算适用于每一位用户。
+4. 一次性私钥一旦泄露，再加上查看密钥或付款方掌握的信息，就会暴露主支出密钥。ERC-5564 也有同样的性质。
+5. 密钥生成不是 FIPS 204 的密钥生成。验证则是。
+6. 仅支持单跳派生。
+7. gas 资金来源、时间和金额仍然可能把付款关联起来。中继方以及 Zama 和 Nym 的集成针对的就是这些问题；它们并不是靠密码学解决的。
+8. 未经审计；侧信道问题尚未处理。仅限测试网。
 
-## Verified so far
+## 目前已验证的内容
 
-- Hand-built keys from this code reproduce the reference library's public key byte for byte.
-- Sender-derived and recipient-derived one-time public keys match across 25 runs, and signatures verify under `@noble/post-quantum` ML-DSA-65 (the library BNB's own demo uses).
-- Foreign recipients are rejected; one-time keys of one recipient show no coefficient correlation.
+- 用这份代码手工构造的密钥，能逐字节重现参考库的公钥。
+- 付款方派生和收款方派生的一次性公钥在 25 次运行中全部一致，签名能在 `@noble/post-quantum` 的 ML-DSA-65 下通过验证（BNB 自己的演示用的就是这个库）。
+- 无关的收款方会被拒绝；同一收款方的多个一次性密钥之间没有表现出系数相关性。
 
-Not yet verified: the on-chain precompile (not live until Dec 21), the Zama ERC-1271 path, and anything involving the Nym SDK.
+尚未验证：链上预编译合约（12 月 21 日才上线）、Zama 的 ERC-1271 路径，以及任何涉及 Nym SDK 的部分。
 
-## Sources
+## 资料来源
 
-- BEP-736: https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md
-- BNB demo account: https://github.com/bnb-chain/erc4337-pqc-wallet-demo
-- ERC-8441: https://eips.ethereum.org/EIPS/eip-8441
-- Post-quantum threats to Ethereum privacy: https://ethresear.ch/t/post-quantum-threats-to-ethereum-privacy/24450
-- Mikić et al., Post-Quantum Stealth Address Protocols: https://arxiv.org/abs/2501.13733
-- Eaton, Stebila, Stracovsky, key blinding: https://eprint.iacr.org/2021/963
-- SPIRIT: https://eprint.iacr.org/2023/1148
-- Blockstream lattice signatures: https://blog.blockstream.com/lattice-signatures-for-bitcoin/
-- Project Eleven lattice HD wallets: https://eprint.iacr.org/2026/380
+- BEP-736：https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md
+- BNB 演示账户：https://github.com/bnb-chain/erc4337-pqc-wallet-demo
+- ERC-8441：https://eips.ethereum.org/EIPS/eip-8441
+- Ethereum 隐私面临的后量子威胁：https://ethresear.ch/t/post-quantum-threats-to-ethereum-privacy/24450
+- Mikić 等，Post-Quantum Stealth Address Protocols：https://arxiv.org/abs/2501.13733
+- Eaton、Stebila、Stracovsky，密钥盲化（key blinding）：https://eprint.iacr.org/2021/963
+- SPIRIT：https://eprint.iacr.org/2023/1148
+- Blockstream 的格签名：https://blog.blockstream.com/lattice-signatures-for-bitcoin/
+- Project Eleven 的格 HD 钱包：https://eprint.iacr.org/2026/380

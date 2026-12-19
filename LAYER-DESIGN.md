@@ -1,235 +1,237 @@
-# The private balance layer for BNB
+# BNB 的私密余额层
 
-Design, 2026-12-18. The project is named Wraith ([@WraithBNB](https://x.com/WraithBNB)). An unrelated project, Wraith Protocol, uses the same word on other chains (see Prior art).
+[English](LAYER-DESIGN.en.md)
 
-> **Bio:** The private balance for BNB. Deposit, send, swap and hold any token or stock with amounts and recipients hidden. No BN254, and nothing stored on-chain that a quantum computer can later unmask.
+设计文档，2026-12-18。本项目名为 Wraith（[@WraithBNB](https://x.com/WraithBNB)）。另有一个与本项目无关的项目 Wraith Protocol，在其他链上使用同一个词（见“已有方案”）。
 
-Status: the stealth-key cryptography is prototyped and passes 6/6 tests (`sdk/`, described in `DESIGN.md`). The encrypted-token patterns pass 7/7 tests in the shelved BLINDPAD repo. Week 1 contracts (`contracts/`: `MetaRegistry`, `Announcer`, `StealthAccount`, `StealthAccountFactory`) are written and pass 9/9 local tests: a one-time account is paid an encrypted amount before it exists, then deployed by a relayer and spends with a real ML-DSA-65 signature from an SDK-derived key. The `0x71` precompile is stood in for locally by a mock that only repeats answers from the real off-chain verifier; nothing is deployed and the real precompile is untested until Dec 21. `SendRouter` is also written and tested (13/13 total): one real payment among three encrypted-zero decoys, and a two-hop payment where a one-time account pays onward with change through a relayer. The relayer service (`relayer/`) and scanner (`sdk/src/scanner.ts`) are written and pass an end-to-end run on a local chain: send, scan (ignoring a stranger's payment and a spoof), then spend through the relayer over HTTP. That run uses plain BNB, not an encrypted token, because the local chain has no Zama contracts. `BatchSwap`, the stand-in `StockToken` and the confidential wrapper are written and tested (20/20 contract tests including one that only provisions the local stand-in stack): a batch reveals only its sum, trades once against a mock pool, and pays each depositor pro rata on ciphertext; it refunds when too few people join or the price floor is missed. Not built in this version: netting of opposite directions (section 6 describes it; the contract does one direction per batch), the PancakeSwap adapter, disclosure and decoy cover spends. The web app (`app/`, port 5312) now uses the encrypted token and was checked in a browser against the local demo chain (`npm run demo:chain`, then `npm run demo:app`): publish a receiving key, receive 250 private dollars hidden among three decoys, convert public dollars to private, pay a contact as four outputs, and pay onward from a received account through the relayer. Locally Zama's network is replaced by its own cleartext test stack (`sdk/src/fhe-local.ts`), so amounts are readable on the node; an end-to-end test covers this path (`relayer/test/private.test.ts`). Paying onward from a received account goes to a single new account without decoys. There is no swap screen, no disclosure and no real wallet connection yet, and Zama's relayer SDK is not wired for testnet. Deploy is scripted (`contracts/deploy.sh`) and was rehearsed on a local fork of BNB testnet: every contract deployed, and wrapping a token ran against Zama's real testnet contracts. The real deploy has not happened because the deployer wallet holds no testnet BNB (about 0.002 needed at current gas price). Run everything with `npm run test:sdk`, `test:contracts`, `test:e2e`.
+> **简介：** BNB 的私密余额。存入、发送、兑换和持有任何代币或股票，金额和收款方都被隐藏。不使用 BN254，链上也不留下任何日后可被量子计算机揭开的数据。
 
----
-
-## 1. Why this, why now
-
-Three things happened in the last two weeks.
-
-1. **Dec 6: the Ethereum Foundation said BN254 should be treated as insecure**, including against ordinary (non-quantum) attackers. BN254 is the curve under Tornado Cash, Railgun and Privacy Pools. BNB's own Intelligent Privacy Pool is built on Privacy Pools. Umbra on Solana is mid-migration for the same reason.
-2. **Dec 15: Zama's confidential tokens went live on BNB testnet**, mainnet planned Q1 2027. They hide balances and amounts. By Zama's own description they leave wallet addresses, token contracts and timing visible.
-3. **Dec 21: BNB testnet activates a precompile (`0x71`) that verifies ML-DSA-65**, a NIST post-quantum signature, for 9,000 gas. Mainnet is targeted for mid to late January 2027.
-
-So BNB now has hidden amounts with visible addresses, a privacy pool sitting on a flagged curve, and a brand-new post-quantum primitive nobody has used for privacy. This layer joins them: Zama hides the amount, our stealth accounts hide who holds it, and the new precompile authorizes spending.
-
-It also matches what BNB has said it wants (docs "Privacy at Scale", the Dec 14 whitepaper): private holdings of tokenized stocks, institutional transfers, and "selective visibility" for auditors.
+状态：隐身密钥的密码学部分已有原型，并通过 6/6 项测试（`sdk/`，说明见 `DESIGN.md`）。加密代币的各种用法在已搁置的 BLINDPAD 仓库中通过 7/7 项测试。第 1 周的合约（`contracts/`：`MetaRegistry`、`Announcer`、`StealthAccount`、`StealthAccountFactory`）已经写好，并通过 9/9 项本地测试：一个一次性账户在尚未存在时先收到一笔加密金额，然后由中继方部署，并用一个由 SDK 派生的密钥生成的真实 ML-DSA-65 签名来支出。在本地，`0x71` 预编译合约由一个模拟合约代替，它只会复述真实链下验证器给出的结果；目前没有部署任何合约，真实的预编译合约在 12 月 21 日之前无法测试，至今未经测试。`SendRouter` 也已写好并通过测试（合计 13/13）：一笔真实付款混在三个加密零值诱饵之中，以及一笔两跳付款，其中一个一次性账户通过中继方继续向下付款并收回找零。中继方服务（`relayer/`）和扫描器（`sdk/src/scanner.ts`）已经写好，并在本地链上通过一次端到端运行：发送、扫描（忽略一笔属于陌生人的付款和一笔伪造的付款），然后经 HTTP 通过中继方支出。这次运行使用的是普通 BNB，而不是加密代币，因为本地链上没有 Zama 的合约。`BatchSwap`、作为替代品的 `StockToken` 和保密封装合约已经写好并通过测试（合约测试 20/20，其中一项只负责搭建本地替代栈）：一个批次只公开其总和，对一个模拟资金池只交易一次，并在密文上按比例向每位存入者付款；参与人数太少或未达到价格下限时则退款。本版本尚未构建：相反方向的净额结算（第 6 节有描述；合约每个批次只处理一个方向）、PancakeSwap 适配器、披露，以及诱饵的掩护支出。网页应用（`app/`，端口 5312）现在使用加密代币，并已在浏览器中对照本地演示链检查过（先运行 `npm run demo:chain`，再运行 `npm run demo:app`）：公布一个收款密钥，收到隐藏在三个诱饵之中的 250 私密美元，把公开美元转换为私密美元，以四个输出向一位联系人付款，并通过中继方从一个已收款的账户继续向下付款。在本地，Zama 的网络由它自带的明文测试栈代替（`sdk/src/fhe-local.ts`），因此金额在节点上是可读的；有一项端到端测试覆盖这条路径（`relayer/test/private.test.ts`）。从已收款的账户继续向下付款时，款项只会付给单独一个新账户，不带诱饵。目前还没有兑换界面，没有披露功能，也没有真正的钱包连接，Zama 的中继 SDK（relayer SDK）也尚未接入测试网。部署已写成脚本（`contracts/deploy.sh`），并在 BNB 测试网的本地分叉上演练过：每个合约都已部署，封装代币的操作也对着 Zama 真实的测试网合约运行过。真正的部署尚未进行，因为部署者钱包里没有测试网 BNB（按当前 gas 价格大约需要 0.002）。运行全部测试请使用 `npm run test:sdk`、`test:contracts`、`test:e2e`。
 
 ---
 
-## 2. What a user does
+## 1. 为什么做这个，为什么是现在
 
-| Action | What they do | What the chain shows |
+过去两周发生了三件事。
+
+1. **12 月 6 日：以太坊基金会表示应把 BN254 视为不安全**，即使面对普通（非量子）攻击者也是如此。BN254 是 Tornado Cash、Railgun 和 Privacy Pools 底层使用的曲线。BNB 自己的 Intelligent Privacy Pool 建立在 Privacy Pools 之上。Solana 上的 Umbra 也因同一原因正在迁移途中。
+2. **12 月 15 日：Zama 的保密代币在 BNB 测试网上线**，主网计划在 2027 年第一季度。它们隐藏余额和金额。按 Zama 自己的说法，钱包地址、代币合约和时间仍然可见。
+3. **12 月 21 日：BNB 测试网启用一个验证 ML-DSA-65 的预编译合约（`0x71`）**，这是一种 NIST 后量子签名，验证花费 9,000 gas。主网目标是 2027 年 1 月中下旬。
+
+于是 BNB 现在有了金额隐藏但地址可见的代币，有一个建立在被点名曲线上的隐私池，还有一个全新的、尚未有人用于隐私的后量子基础组件。这一层把它们连接起来：Zama 隐藏金额，我们的隐身账户隐藏持有人是谁，新的预编译合约负责授权支出。
+
+这也符合 BNB 自己表达过的需求（文档“Privacy at Scale”、12 月 14 日的白皮书）：私密持有代币化股票、机构转账，以及面向审计方的“选择性可见”。
+
+---
+
+## 2. 用户做什么
+
+| 操作 | 用户做什么 | 链上显示什么 |
 |---|---|---|
-| **Deposit** | Wrap a token into its encrypted form, then pay their own private balance | The deposit amount and depositing wallet (unavoidable at the edge) |
-| **Receive** | Share one public "meta-address". Nothing else | A payment to a fresh one-time account nobody can tie to them |
-| **Send** | Enter a meta-address and an amount | Several one-time accounts each receive *something*; nobody can tell which got paid or how much |
-| **Swap** | Join the next batch for a pair | Only the batch total. Individual sizes stay encrypted |
-| **Hold stocks** | Same as any token | Encrypted balances at unlinkable accounts |
-| **Disclose** | Hand an auditor one receipt, or one viewing key | Nothing new on-chain for a receipt; one permission grant for a balance |
-| **Withdraw** | Unwrap to any wallet | The withdrawal amount and destination (unavoidable at the edge) |
+| **存入** | 把一种代币封装成它的加密形式，然后付款到自己的私密余额 | 存入金额和存入的钱包（在边界处无法避免） |
+| **收款** | 分享一个公开的“元地址”。别的什么都不用做 | 一笔付给全新一次性账户的付款，没有人能把它和用户联系起来 |
+| **发送** | 输入一个元地址和一个金额 | 几个一次性账户各自收到了*某些东西*；没有人能分辨哪一个真正收到付款，或收到多少 |
+| **兑换** | 加入某个交易对的下一个批次 | 只有批次总额。各人的数额保持加密 |
+| **持有股票** | 与任何代币相同 | 位于无法关联的账户上的加密余额 |
+| **披露** | 交给审计方一张收据，或一个查看密钥 | 交出收据时链上没有任何新内容；披露余额时有一次权限授予 |
+| **提取** | 解除封装并转到任何钱包 | 提取金额和目的地（在边界处无法避免） |
 
 ---
 
-## 3. Architecture
+## 3. 架构
 
-Three mechanisms, each doing one job.
+三种机制，各司一职。
 
-### 3.1 Hidden amounts: Zama encrypted tokens (ERC-7984)
+### 3.1 隐藏金额：Zama 加密代币（ERC-7984）
 
-Any BEP-20 is wrapped into a confidential token. Balances and transfer amounts are ciphertexts; the contract does arithmetic on them without decrypting. We use Zama's deployed stack on BNB testnet as is (`@fhevm/solidity` 0.14.9, OpenZeppelin confidential-contracts 0.5.3, `@zama-fhe/sdk` 3.9.2), the same versions already exercised in BLINDPAD.
+任何 BEP-20 都可以封装成保密代币。余额和转账金额都是密文；合约无需解密就能对它们做算术运算。我们原样使用 Zama 在 BNB 测试网上已部署的技术栈（`@fhevm/solidity` 0.14.9、OpenZeppelin confidential-contracts 0.5.3、`@zama-fhe/sdk` 3.9.2），与 BLINDPAD 中已经使用过的版本相同。
 
-Two properties of these tokens carry the whole design:
+这些代币有两个特性，整个设计都建立在它们之上：
 
-- **A transfer of zero looks identical to a transfer of a million.** Same events, same gas shape, same ciphertext size.
-- **A transfer the sender cannot afford silently moves zero** instead of reverting.
+- **转账零与转账一百万看起来完全一样。** 相同的事件，相同的 gas 形态，相同的密文大小。
+- **付款方负担不起的转账会悄悄地转出零**，而不是回滚。
 
-### 3.2 Hidden holders: one-time post-quantum accounts
+### 3.2 隐藏持有人：一次性后量子账户
 
-Each user publishes one meta-address (5,600 bytes: a lattice spending key and an ML-KEM-768 key). A sender derives a fresh ML-DSA-65 public key from it that only the recipient can sign for. The construction is specified and tested in `DESIGN.md`.
+每位用户公布一个元地址（5,600 字节：一个基于格的支出密钥和一个 ML-KEM-768 密钥）。付款方从中派生出一个全新的 ML-DSA-65 公钥，只有收款方才能用它签名。这一构造的规范和测试见 `DESIGN.md`。
 
-Each one-time key controls a smart account at a CREATE2 address computed from `keccak256(publicKey)`. The sender can compute that address and pay it before the account exists. The account has no ECDSA owner at all; every action is authorized by an ML-DSA-65 signature checked through `0x71`.
+每个一次性密钥控制一个智能账户，其 CREATE2 地址由 `keccak256(publicKey)` 计算得出。付款方可以算出这个地址，并在账户尚未存在时就向它付款。这个账户完全没有 ECDSA 持有人；每一个操作都由经 `0x71` 检查的 ML-DSA-65 签名授权。
 
-### 3.3 Hidden links: deniable edges
+### 3.3 隐藏关联：可否认的连线
 
-Stealth addresses alone hide *who* a recipient is, but the arrow from sender to that address is still public. Umbra hides the arrow with a shared pool and zero-knowledge proofs. We hide it a different way that needs no proof system:
+隐身地址本身只隐藏了收款方*是谁*，但从付款方指向该地址的箭头仍然是公开的。Umbra 用一个共享资金池和零知识证明来隐藏这支箭头。我们用另一种不需要任何证明系统的方式来隐藏它：
 
-**Every send pays `k` one-time accounts at once (default `k = 4`). One receives the real amount, the rest receive an encrypted zero.** The other `k − 1` are real one-time accounts of other registered users, derived from their public meta-addresses, so they are indistinguishable from the true recipient. An observer sees four arrows and cannot tell which carries value.
+**每次发送同时向 `k` 个一次性账户付款（默认 `k = 4`）。其中一个收到真实金额，其余的收到一个加密的零。** 另外 `k − 1` 个是其他已注册用户的真实一次性账户，由他们公开的元地址派生而来，因此与真正的收款方无法区分。观察者看到四支箭头，却分辨不出哪一支带有价值。
 
-This compounds. After two hops, a deposit could have reached any of 16 accounts; after three, 64. Anyone can also emit zero-value sends at any time as cover traffic, and those are indistinguishable from real ones.
+这种效果会叠加。经过两跳之后，一笔存款可能到达 16 个账户中的任何一个；三跳之后是 64 个。任何人也可以随时发出零值的发送作为掩护流量，它们与真实的发送无法区分。
 
-The trade against a pooled design: the anonymity set per hop is `k`, not "everyone in the pool". The gain: no SNARK, no trusted setup, no curve to break, and it works on Zama's tokens unmodified.
+与资金池式设计相比，代价是：每一跳的匿名集是 `k`，而不是“池中的所有人”。好处是：不需要 SNARK，不需要可信设置，没有可被攻破的曲线，并且无需修改就能用在 Zama 的代币上。
 
 ---
 
-## 4. Contracts
+## 4. 合约
 
-| Contract | Job | Notes |
+| 合约 | 职责 | 备注 |
 |---|---|---|
-| `MetaRegistry` | Publishes a user's meta-address | Stores the hash, emits the 5,600 bytes in an event. Also the source of decoy recipients |
-| `Announcer` | Emits, per output: one-time address, ML-KEM ciphertext (1,088 bytes), 1-byte view tag, encrypted memo | Memo is the amount plus an optional note, encrypted under the shared secret, so the recipient knows what arrived before touching the chain |
-| `StealthAccount` + `Factory` | The one-time account | `execute(calls, nonce, deadline, fee, publicKey, signature)`; checks `keccak256(publicKey)`, then static-calls `0x71` with `publicKey ‖ hash ‖ signature`. Implements ERC-1271 with the same check |
-| `SendRouter` | One transaction that makes `k` encrypted transfers, `k` announcements and `k` gas stipends | Acts as the sender's token operator. All `k` amounts come in one encrypted input |
-| `BatchSwap` | Sealed batch swaps per token pair | Section 6 |
-| `StockToken` (testnet only) | Stand-in tokenized stocks | Section 7 |
+| `MetaRegistry` | 公布用户的元地址 | 存储哈希，在事件中发出那 5,600 字节。同时也是诱饵收款方的来源 |
+| `Announcer` | 为每个输出发出：一次性地址、ML-KEM 密文（1,088 字节）、1 字节的视图标签（view tag）、加密备注 | 备注是金额加上一条可选的附言，用共享密钥加密，因此收款方在接触链之前就知道收到了什么 |
+| `StealthAccount` + `Factory` | 一次性账户 | `execute(calls, nonce, deadline, fee, publicKey, signature)`；先检查 `keccak256(publicKey)`，再以 `publicKey ‖ hash ‖ signature` 静态调用 `0x71`。用同样的检查实现 ERC-1271 |
+| `SendRouter` | 在一笔交易中完成 `k` 次加密转账、`k` 条公告和 `k` 份 gas 手续费备用金 | 充当付款方的代币操作方。全部 `k` 个金额都来自同一个加密输入 |
+| `BatchSwap` | 按代币对进行的密封批量兑换 | 第 6 节 |
+| `StockToken`（仅测试网） | 作为替代品的代币化股票 | 第 7 节 |
 
-### Spending from a one-time account
+### 从一次性账户支出
 
-1. The user's device signs an `execute` payload with the one-time ML-DSA key.
-2. A relayer submits it and pays the gas. The account is deployed in the same transaction if it does not exist yet.
-3. The account refunds the relayer in BNB from a small **gas stipend** the sender attached to every output (real and decoy alike, so the stipend does not mark the real one).
-4. The payload's calls are another `k`-output send: the payment, the change back to a fresh account of the user's own, and decoys.
+1. 用户的设备用一次性 ML-DSA 密钥签署一份 `execute` 载荷。
+2. 中继方提交它并支付 gas。如果账户尚不存在，会在同一笔交易中部署。
+3. 账户用一小笔 **gas 手续费备用金**以 BNB 偿还中继方，这笔备用金由付款方附在每一个输出上（真实输出和诱饵都有，因此备用金不会暴露哪一个是真的）。
+4. 载荷中的调用又是一次 `k` 个输出的发送：付款、退回到用户自己一个全新账户的找零，以及诱饵。
 
-The user's main wallet never touches a one-time account, so there is no gas-funding link.
+用户的主钱包从不接触一次性账户，因此不存在 gas 资金来源上的关联。
 
-### Reading a balance
+### 读取余额
 
-Zama lets an account decrypt its own balance by signing a request. For a smart account that signature goes through ERC-1271, which Zama caps at 250,000 gas. An ML-DSA check through `0x71` should cost roughly 60–70k including calldata, so it should fit. **This is inferred from SDK source and untested.**
+Zama 允许账户通过签署一个请求来解密自己的余额。对智能账户来说，这个签名要经过 ERC-1271，而 Zama 把它的上限设为 250,000 gas。经 `0x71` 进行一次 ML-DSA 检查，连同 calldata 在内应该大约花费 60–70k，所以应该放得下。**这是从 SDK 源代码推断出来的，未经测试。**
 
-Until that is proven, the encrypted memo is the working path: the wallet shows the sender-stated amount immediately, and the true balance is confirmed the first time the account acts.
+在这一点得到证实之前，加密备注是实际可用的路径：钱包立即显示付款方声明的金额，而真实余额会在账户第一次操作时得到确认。
 
 ---
 
-## 5. Who sees what
+## 5. 谁能看到什么
 
-| Fact | Public | Other senders' decoys | Relayer | Zama operators | Auditor (if granted) |
+| 事实 | 公开 | 其他付款方的诱饵 | 中继方 | Zama 运营方 | 审计方（如获授权） |
 |---|---|---|---|---|---|
-| Deposit and withdrawal amounts | Yes | Yes | Yes | Yes | Yes |
-| Amount of any internal payment | No | No | No | Could, if their threshold committee colluded | Yes |
-| Which of `k` outputs is real | No | Each decoy learns *it* is not | No | Same caveat | Yes |
-| Who owns a one-time account | No | No | No (sees an IP unless routed through Nym) | No | Yes, with the viewing key |
-| That a send happened at all | Yes | Yes | Yes | Yes | Yes |
-| Individual swap size | No | n/a | No | Same caveat | Yes |
-| Batch swap total | Yes | Yes | Yes | Yes | Yes |
+| 存入和提取金额 | 是 | 是 | 是 | 是 | 是 |
+| 任何内部付款的金额 | 否 | 否 | 否 | 如果其门限委员会串通，则可以 | 是 |
+| `k` 个输出中哪一个是真的 | 否 | 每个诱饵只知道*自己*不是 | 否 | 同样的限定条件 | 是 |
+| 一次性账户的持有人是谁 | 否 | 否 | 否（除非经 Nym 路由，否则会看到 IP） | 否 | 是，凭查看密钥 |
+| 确实发生过一次发送 | 是 | 是 | 是 | 是 | 是 |
+| 个人的兑换数额 | 否 | 不适用 | 否 | 同样的限定条件 | 是 |
+| 批量兑换总额 | 是 | 是 | 是 | 是 | 是 |
 
-What this does **not** hide: timing, the fact of activity, deposit and withdrawal amounts, and (without a mixnet) the user's IP address from the relayer and RPC node.
-
----
-
-## 6. Private swaps
-
-Swapping an encrypted amount against a public pool reveals the amount the moment the trade executes. So trades are batched.
-
-1. Users transfer an encrypted amount of token A into the current batch for the A→B pair.
-2. When the batch closes, only the **sum** is made decryptable. Zama's network decrypts it and the contract checks the signatures (`makePubliclyDecryptable` + `FHE.checkSignatures`, proven in BLINDPAD).
-3. The contract unwraps that total, executes it as a single trade on PancakeSwap, and wraps the output.
-4. Each user claims `their input × total out ÷ total in`, computed on ciphertexts with a plaintext divisor (`FHE.mulDiv`, the BLINDPAD claim pattern). The claim pays a fresh one-time account.
-
-Opposite directions (A→B and B→A) in the same batch are netted first, so only the difference touches the public pool.
-
-Limits to state plainly:
-
-- **Price protection is per batch, not per order.** A batch carries one public minimum price; if the trade cannot meet it, everyone is refunded.
-- **A batch only hides you among honest co-traders.** If every other participant colludes, they subtract their own amounts from the total and learn yours. A minimum participant count helps against accidents, not against a determined attacker running many accounts.
-- **Swaps are not instant.** They settle at batch close.
+这一层**不**隐藏的内容：时间、有活动这一事实、存入和提取金额，以及（在没有混合网络的情况下）用户的 IP 地址对中继方和 RPC 节点可见。
 
 ---
 
-## 7. Stocks
+## 6. 私密兑换
 
-On testnet, stand-in stock tokens (for example tAAPL, tTSLA, tNVDA) with a PancakeSwap testnet pool against the mock dollar, each wrapped as a confidential token. They behave exactly like any other token in the layer, which is the point: a private stock holding is just a private balance.
+用一笔加密金额对公开资金池做兑换，交易执行的那一刻金额就会暴露。所以交易要分批进行。
 
-Mainnet path: Zama targets BNB mainnet in Q1 2027. Real tokenized stocks (Binance bStocks) already trade on BNB mainnet through PancakeSwap, and the existing bstock-swap router can serve as the batch's execution leg. Whether real stock tokens carry transfer restrictions that block wrapping is **not checked**.
+1. 用户把一笔加密金额的代币 A 转入 A→B 交易对的当前批次。
+2. 批次关闭时，只有**总和**被设为可解密。Zama 的网络将其解密，合约检查签名（`makePubliclyDecryptable` + `FHE.checkSignatures`，已在 BLINDPAD 中验证）。
+3. 合约解除这笔总额的封装，在 PancakeSwap 上作为单独一笔交易执行，然后把得到的代币封装起来。
+4. 每位用户领取 `their input × total out ÷ total in`，这是在密文上以明文除数计算的（`FHE.mulDiv`，即 BLINDPAD 的领取方式）。领取的款项付给一个全新的一次性账户。
+
+同一批次中相反的方向（A→B 和 B→A）会先做净额结算，因此只有差额会接触公开资金池。
+
+需要明说的限制：
+
+- **价格保护是按批次的，不是按订单的。** 一个批次带有一个公开的最低价格；如果交易达不到这个价格，所有人都会获得退款。
+- **批次只能把你隐藏在诚实的共同交易者之中。** 如果其他所有参与者串通，他们从总额中减去自己的金额，就能得知你的金额。最低参与人数有助于防范意外情况，但挡不住一个操控许多账户、决心已定的攻击者。
+- **兑换不是即时的。** 它们在批次关闭时结算。
 
 ---
 
-## 8. Selective disclosure
+## 7. 股票
 
-BNB's phrase is "selective visibility". Three levels, all opt-in:
+在测试网上，使用作为替代品的股票代币（例如 tAAPL、tTSLA、tNVDA），每种都有一个对模拟美元的 PancakeSwap 测试网资金池，并各自封装成保密代币。它们在这一层中的表现与任何其他代币完全相同，而这正是重点：私密持有股票不过是一份私密余额。
 
-| Level | What the user hands over | What the auditor learns |
+主网路径：Zama 的目标是在 2027 年第一季度登陆 BNB 主网。真实的代币化股票（Binance bStocks）已经在 BNB 主网上通过 PancakeSwap 交易，现有的 bstock-swap 路由合约可以充当批次的执行环节。真实的股票代币是否带有会阻止封装的转账限制，这一点**尚未核查**。
+
+---
+
+## 8. 选择性披露
+
+BNB 的说法是“选择性可见”。分三个级别，全部由用户自愿选择：
+
+| 级别 | 用户交出什么 | 审计方得知什么 |
 |---|---|---|
-| **One payment** | The shared secret for one announcement | That this user received (or sent) that payment, and its stated amount |
-| **One balance** | An on-chain permission grant from the account to the auditor's address | The true decrypted balance of that one account |
-| **Everything incoming** | The ML-KEM viewing key | Every one-time account the user has ever been paid at. Cannot spend |
+| **一笔付款** | 某一条公告的共享密钥 | 该用户收到（或发送）了那笔付款，以及其声明的金额 |
+| **一份余额** | 由该账户向审计方地址作出的一次链上权限授予 | 那一个账户真实的解密余额 |
+| **所有收到的款项** | ML-KEM 查看密钥 | 该用户曾经收过款的每一个一次性账户。不能支出 |
 
-Caveat inherited from the stealth scheme: the viewing key plus any single leaked one-time spending key reveals the master spending key. An auditor holding the viewing key must never also obtain a spending key.
+从隐身方案继承而来的注意事项：查看密钥加上任何一个泄露的一次性支出密钥，就会暴露主支出密钥。持有查看密钥的审计方绝不能同时取得任何支出密钥。
 
 ---
 
-## 9. Cryptographic posture
+## 9. 密码学状况
 
-| Piece | Built on | BN254? | Quantum |
+| 部分 | 基于 | BN254？ | 量子 |
 |---|---|---|---|
-| Amounts stored on-chain | TFHE (lattice) | No | Believed resistant |
-| Recipient discovery | ML-KEM-768 | No | Resistant (NIST standard) |
-| Spend authorization | ML-DSA-65 via `0x71` | No | Resistant (NIST standard), with the reduced margin noted in `DESIGN.md` |
-| Zama's input proofs | Pairing proof over BLS12-446 | No | **Not resistant.** Zama states soundness is pre-quantum only and is working on a lattice replacement |
-| Zama's decryption network | Threshold committee | Unknown | A trust assumption, not ours to fix |
-| Relayer transactions, deposits, withdrawals | Ordinary BNB wallets (secp256k1) | No | Not resistant, same as the rest of the chain |
+| 存储在链上的金额 | TFHE（格） | 否 | 据信可以抵御 |
+| 收款方发现 | ML-KEM-768 | 否 | 可以抵御（NIST 标准） |
+| 支出授权 | 经 `0x71` 的 ML-DSA-65 | 否 | 可以抵御（NIST 标准），但安全余量有所降低，见 `DESIGN.md` 中的说明 |
+| Zama 的输入证明 | 基于 BLS12-446 的配对证明 | 否 | **不能抵御。** Zama 表示其可靠性仅在量子计算出现之前成立，并正在研究基于格的替代方案 |
+| Zama 的解密网络 | 门限委员会 | 未知 | 这是一项信任假设，不是我们能解决的 |
+| 中继方交易、存入、提取 | 普通 BNB 钱包（secp256k1） | 否 | 不能抵御，与链上其余部分相同 |
 
-The claim we can defend: **nothing this layer leaves on-chain forever can be unmasked later by a quantum computer**, as far as current knowledge goes. Amounts are lattice ciphertexts, recipient discovery is ML-KEM, and no elliptic-curve key ever guards who owns what.
+我们能够站得住脚的说法：就目前所知，**这一层永久留在链上的任何数据，日后都无法被量子计算机揭开**。金额是格密文，收款方发现使用 ML-KEM，并且从来没有任何椭圆曲线密钥守护着谁拥有什么。
 
-The claim we cannot make: "fully post-quantum". Zama's input proofs are not, and a future quantum attacker could forge a malformed encrypted input. My reading is that this threatens correctness going forward and does not expose past amounts, but that is my inference, not something Zama has stated.
+我们不能作出的说法：“完全后量子”。Zama 的输入证明并不是，未来的量子攻击者可以伪造一个格式错误的加密输入。我的理解是，这威胁的是今后的正确性，而不会暴露过去的金额，但这只是我的推断，并非 Zama 说过的话。
 
 ---
 
-## 10. Prior art and what is new
+## 10. 已有方案与新的部分
 
-| Project | What it does | Gap |
+| 项目 | 它做什么 | 不足 |
 |---|---|---|
-| Zama confidential tokens on BNB (Dec 15) | Hides balances and amounts | Addresses visible, by their own description |
-| BNB Intelligent Privacy Pool (Brevis + 0xbow) | Private withdrawals with compliance proofs | Privacy Pools uses BN254 |
-| Umbra / Nimbus (Solana, Robinhood Chain) | Private balance, send, swap, stocks | Not on BNB; migrating off BN254 |
-| Hinkal, Nullmask (on BNB) | Shielded balances | Proof systems not checked |
-| Wraith Protocol (CKB, EVM, Solana, Stellar) | Elliptic-curve stealth addresses | Classical cryptography; unrelated project with the same name |
-| ERC-8441 (draft) | ML-KEM announcements | Spending still on secp256k1 |
-| zama-confidential-payroll (GitHub) | Encrypted payroll on BNB testnet | Single-purpose, no address privacy seen |
+| BNB 上的 Zama 保密代币（12 月 15 日） | 隐藏余额和金额 | 按他们自己的说法，地址可见 |
+| BNB Intelligent Privacy Pool（Brevis + 0xbow） | 带合规证明的私密提取 | Privacy Pools 使用 BN254 |
+| Umbra / Nimbus（Solana、Robinhood Chain） | 私密余额、发送、兑换、股票 | 不在 BNB 上；正在迁离 BN254 |
+| Hinkal、Nullmask（在 BNB 上） | 屏蔽余额 | 证明系统未核查 |
+| Wraith Protocol（CKB、EVM、Solana、Stellar） | 椭圆曲线隐身地址 | 经典密码学；同名但无关的项目 |
+| ERC-8441（草案） | ML-KEM 公告 | 支出仍使用 secp256k1 |
+| zama-confidential-payroll（GitHub） | BNB 测试网上的加密薪资发放 | 用途单一，未见地址隐私 |
 
-New here, to my knowledge: stealth accounts combined with encrypted-amount tokens; decoy outputs using zero-value encrypted transfers; and stealth spending keys that verify under the unmodified ML-DSA-65 precompile. One search found no project combining stealth addresses with ERC-7984. That is weak evidence, and the Blockstream DilithiumRKS paper still needs reading before any "first" claim.
+据我所知，这里新的部分是：隐身账户与加密金额代币相结合；利用零值加密转账的诱饵输出；以及能在未经修改的 ML-DSA-65 预编译合约下通过验证的隐身支出密钥。做过一次搜索，没有发现把隐身地址与 ERC-7984 结合起来的项目。这只是薄弱的证据，而且在作出任何“首个”的说法之前，还需要读完 Blockstream 的 DilithiumRKS 论文。
 
 ---
 
-## 11. Hackathon plan
+## 11. 黑客松计划
 
-Deadline Jan 15, 2027, 23:59 UTC. Needs four links: code, live app, X post, video pitch.
+截止时间为 2027 年 1 月 15 日 23:59 UTC。需要四个链接：代码、上线的应用、X 帖子、视频介绍。
 
-- **Zama track ($10k), primary.** Requires BNB testnet, a live web demo and a 3-minute video. Everything here runs on Zama's tokens.
-- **Nym track ($10k), secondary and optional.** Route relayer submissions and chain scanning through the mixnet, which closes the IP gap in section 5. Needs a routing report. Only if the core is done by week 3.
+- **Zama 组别（$10k），主要目标。** 要求使用 BNB 测试网、一个上线的网页演示和一段 3 分钟的视频。这里的一切都运行在 Zama 的代币上。
+- **Nym 组别（$10k），次要且可选。** 让中继方的提交和链扫描都经由混合网络路由，从而补上第 5 节中的 IP 缺口。需要一份路由报告。只有在核心部分于第 3 周前完成时才做。
 
-| Week | Work | Done when |
+| 周 | 工作 | 完成标准 |
 |---|---|---|
-| Dec 18–24 | `StealthAccount`, `Factory`, `Announcer`, `MetaRegistry`. Real `0x71` test on testnet after Dec 21 | A one-time account moves a confidential token on testnet, authorized by an ML-DSA signature |
-| Dec 25–31 | `SendRouter` with decoys, relayer, scanner, SDK glue. Test the ERC-1271 decrypt path | A full send→scan→spend round trip with `k = 4`, no main-wallet link |
-| Jan 1–7 | `BatchSwap`, stand-in stocks, disclosure. Web app | Swap dollars for a stock privately and show an auditor one balance |
-| Jan 8–15 | Deploy, end-to-end run on testnet, video, X post, Nym if time | All four links live |
+| 12 月 18–24 日 | `StealthAccount`、`Factory`、`Announcer`、`MetaRegistry`。12 月 21 日之后在测试网上做真实的 `0x71` 测试 | 一个一次性账户在测试网上转移一种保密代币，并由 ML-DSA 签名授权 |
+| 12 月 25–31 日 | 带诱饵的 `SendRouter`、中继方、扫描器、SDK 衔接。测试 ERC-1271 解密路径 | 完成一次 `k = 4` 的完整发送→扫描→支出往返，与主钱包没有关联 |
+| 1 月 1–7 日 | `BatchSwap`、替代股票、披露。网页应用 | 私密地把美元兑换成一只股票，并向审计方展示一份余额 |
+| 1 月 8–15 日 | 部署、在测试网上做端到端运行、视频、X 帖子，有时间再做 Nym | 四个链接全部上线 |
 
-Needed from outside: testnet BNB for the deployer and relayer wallets.
-
----
-
-## 12. Risks and open questions
-
-1. **`0x71` is not live until Dec 21** and the spec is still a draft. Week 1 starts on a mock.
-2. **The 250,000-gas ERC-1271 decrypt path is untested.** The memo fallback covers the demo if it fails.
-3. **Gas costs are estimates, not measurements.** Each output carries a 1,088-byte ciphertext plus an encrypted transfer; a 4-output send may cost over a million gas. Cheap on BNB, but unmeasured.
-4. **Zama's per-transaction computation limit** may cap `k`. Unmeasured.
-5. **Decoys cost their recipients a little attention**: their wallet sees a zero payment. They also learn they are not the real recipient, which shrinks the set if they collude.
-6. **Stipends sent to decoys are a real cost** to the sender (recoverable by the decoy's owner).
-7. **The stealth scheme has no formal proof and no audit**, with a security margin below standard ML-DSA-65. All caveats in `DESIGN.md` still apply.
-8. **Spending is itself a signal.** An output that later spends onward was probably the real one, since a decoy has nothing to move. Decoy owners can send zero-value cover spends (indistinguishable on-chain, paid for by the stipend they received), but that needs wallets to do it by default. Not built.
-8a. **Small early anonymity sets.** With few registered users, decoys repeat.
-9. **Testnet only** until Zama and the precompile both reach mainnet.
-10. **Not checked:** BNB's privacy whitepaper in the original (press only), the BNB privacy pool's response to the BN254 warning, and Zama's on-chain verifier beyond the curve named in tfhe-rs source.
+需要外部提供：给部署者钱包和中继方钱包使用的测试网 BNB。
 
 ---
 
-## Sources
+## 12. 风险与未决问题
 
-- Ethereum Foundation BN254 warning, via The Register: https://www.theregister.com/security/2026/12/07/ethereum-foundation-flags-bn254-as-insecure-and-urges-tornado-cash-withdrawals/5314941
-- Privacy Pools response: https://x.com/0xprivacypools/status/2129629164882006054
-- ethereum.org listing with BN254 notice: https://ethereum.org/apps/privacy-pools/
-- Zama on BNB Chain: https://www.zama.org/post/zama-is-now-multichain-bringing-confidentiality-to-the-bnb-chain-ecosystem
-- Zama litepaper (ZKPoK not quantum-resistant): https://docs.zama.org/protocol/zama-protocol-litepaper
-- tfhe-rs zk source (BLS12-446): https://docs.rs/crate/tfhe/1.6.1/source/src/zk/mod.rs
-- Zama NIST slides: https://csrc.nist.gov/csrc/media/presentations/2026/mpts2026-2b3/images-media/mpts2026-2b3-slides-zama-fhe-smart.pdf
-- BEP-736: https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md
-- BNB docs, Privacy at Scale: https://docs.bnbchain.org/developer-kit/privacy-at-scale/
-- Umbra docs: https://docs.umbraprivacy.com/docs/introduction/what-is-umbra
-- Wraith Protocol (unrelated, same name): https://talk.nervos.org/t/wraith-protocol-stealth-address-payments-on-ckb/10186
-- zama-confidential-payroll: https://github.com/beaulowo/zama-confidential-payroll
+1. **`0x71` 要到 12 月 21 日才上线**，而且规范仍是草案。第 1 周先在模拟合约上开始。
+2. **250,000 gas 的 ERC-1271 解密路径未经测试。** 如果它行不通，备注这条后备路径足以支撑演示。
+3. **gas 成本是估算，不是实测。** 每个输出带有一段 1,088 字节的密文外加一次加密转账；一次 4 个输出的发送可能花费超过一百万 gas。在 BNB 上很便宜，但未经实测。
+4. **Zama 对每笔交易的计算量限制**可能会限制 `k` 的上限。未经实测。
+5. **诱饵会占用其收款方一点注意力**：他们的钱包会看到一笔零值付款。他们还会得知自己不是真正的收款方，如果他们串通，匿名集就会缩小。
+6. **发给诱饵的手续费备用金是付款方的一项真实成本**（可由诱饵的持有人取回）。
+7. **隐身方案没有形式化证明，也未经审计**，安全余量低于标准的 ML-DSA-65。`DESIGN.md` 中的所有注意事项仍然适用。
+8. **支出本身就是一个信号。** 一个之后继续向下支出的输出很可能就是真实的那个，因为诱饵没有东西可以转移。诱饵的持有人可以发出零值的掩护支出（在链上无法区分，费用由他们收到的手续费备用金支付），但这需要钱包默认这样做。尚未构建。
+8a. **早期匿名集很小。** 注册用户很少时，诱饵会重复出现。
+9. **仅限测试网**，直到 Zama 和预编译合约都登陆主网。
+10. **尚未核查：** BNB 隐私白皮书的原文（只看过媒体报道）、BNB 隐私池对 BN254 警告的回应，以及除 tfhe-rs 源代码中写明的曲线之外，Zama 的链上验证器。
+
+---
+
+## 来源
+
+- 以太坊基金会的 BN254 警告，经 The Register 报道：https://www.theregister.com/security/2026/12/07/ethereum-foundation-flags-bn254-as-insecure-and-urges-tornado-cash-withdrawals/5314941
+- Privacy Pools 的回应：https://x.com/0xprivacypools/status/2129629164882006054
+- ethereum.org 上带有 BN254 提示的条目：https://ethereum.org/apps/privacy-pools/
+- Zama 登陆 BNB Chain：https://www.zama.org/post/zama-is-now-multichain-bringing-confidentiality-to-the-bnb-chain-ecosystem
+- Zama 简版白皮书（ZKPoK 不能抵御量子攻击）：https://docs.zama.org/protocol/zama-protocol-litepaper
+- tfhe-rs zk 源代码（BLS12-446）：https://docs.rs/crate/tfhe/1.6.1/source/src/zk/mod.rs
+- Zama 的 NIST 演示文稿：https://csrc.nist.gov/csrc/media/presentations/2026/mpts2026-2b3/images-media/mpts2026-2b3-slides-zama-fhe-smart.pdf
+- BEP-736：https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md
+- BNB 文档，Privacy at Scale：https://docs.bnbchain.org/developer-kit/privacy-at-scale/
+- Umbra 文档：https://docs.umbraprivacy.com/docs/introduction/what-is-umbra
+- Wraith Protocol（无关，同名）：https://talk.nervos.org/t/wraith-protocol-stealth-address-payments-on-ckb/10186
+- zama-confidential-payroll：https://github.com/beaulowo/zama-confidential-payroll
