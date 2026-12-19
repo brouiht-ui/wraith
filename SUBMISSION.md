@@ -6,7 +6,7 @@ BNB Chain Privacy Hackathon, HackQuest. [Zama track deadline](https://www.hackqu
 
 | Link | Status | What is left |
 |---|---|---|
-| Project codebase | [GitHub](https://github.com/brouiht-ui/wraith), public | Rename |
+| Project codebase | [GitHub](https://github.com/brouiht-ui/wraith), public | Done |
 | App website | **Not hosted.** Runs locally only | Deploy contracts to BNB testnet, wire Zama's relayer SDK and a wallet connection, host the app |
 | X post introducing the product | Draft below | Confirm name, publish thread and add its URL |
 | Video pitch | **Not made** | Zama asks for about 3 minutes; record once testnet works |
@@ -24,7 +24,7 @@ BNB Chain Privacy Hackathon, HackQuest. [Zama track deadline](https://www.hackqu
 
 - Register the project on HackQuest.
 - Send about 0.05 test BNB to the deployer wallet.
-- Pick the product name ("Wraith" is taken by another project).
+- Name: **Wraith** ([@WraithBNB](https://x.com/WraithBNB)). An unrelated project called Wraith Protocol exists on other chains.
 - Decide when the repo goes public.
 
 ## Blocked on a date
@@ -46,7 +46,9 @@ Built and tested on the local chain: the `AgentAllowance` contract (39 tests; at
 
 ## Project information for HackQuest
 
-**Working title** — Private Balance for BNB
+**X profile** — [@WraithBNB](https://x.com/WraithBNB)
+
+**Name** — Wraith
 
 **Track** — Zama — Confidential Onchain Finance
 

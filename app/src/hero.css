@@ -20,7 +20,7 @@
  border:1px solid var(--rule);
 }
 .page .brand {height:60px;padding:0 var(--pad);font:600 23px Pixelify,monospace;letter-spacing:-.05em}
-.page .mast nav {align-items:stretch;display:grid;grid-template-columns:repeat(4,1fr) 1.55fr;gap:0;height:100%}
+.page .mast nav {align-items:stretch;display:grid;grid-template-columns:repeat(4,1fr) minmax(44px,.6fr) 1.55fr;gap:0;height:100%}
 .mast nav a {display:grid;place-items:center;white-space:nowrap;border-left:1px solid var(--rule);padding:0 6px;font:600 13px var(--mono)}
 .mast nav a:last-child {color:var(--stamp)}
 .mast nav a:hover {background:#171717;text-decoration:none}

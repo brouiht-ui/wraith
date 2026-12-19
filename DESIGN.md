@@ -1,4 +1,4 @@
-# Wraith (working name): post-quantum stealth accounts for BNB Chain
+# Wraith: post-quantum stealth accounts for BNB Chain
 
 Status 2026-12-18: core cryptography prototyped and tested (`sdk/`, 6/6 tests). Contracts, scanner and app not built.
 

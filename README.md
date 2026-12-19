@@ -1,6 +1,12 @@
-# Private balance layer for BNB
+<p align="center"><img src="brand/banner-agents.png" alt="Wraith. Private balances for AI agents, on BNB Chain." width="100%"></p>
 
-Hold and send money on BNB Chain where the amount is encrypted, the recipient is a fresh one-time account nobody can tie to them, and every payment is hidden among decoys. The account signatures are post-quantum.
+# Wraith
+
+**Private balances for people and AI agents on BNB Chain.**
+
+[X: @WraithBNB](https://x.com/WraithBNB) · [GitHub](https://github.com/brouiht-ui/wraith) · [BNB Chain Privacy Hackathon](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon) · [Design](LAYER-DESIGN.md) · [Submission status](SUBMISSION.md)
+
+Hold and send money on BNB Chain where the amount is encrypted, the recipient is a fresh one-time account nobody can tie to them, and every payment is hidden among decoys. Give an AI agent a budget nobody can see, with a daily limit it cannot break. The account signatures are post-quantum.
 
 Built for the BNB Chain Privacy Hackathon (Dec 15, 2026 to Jan 15, 2027), Zama track.
 
@@ -90,6 +96,14 @@ agent/      tool server that gives an AI agent a private wallet
 relayer/    HTTP relayer, local demo chain, end-to-end tests
 app/        web app (Vite, React, viem)
 ```
+
+## Links
+
+- X: [@WraithBNB](https://x.com/WraithBNB)
+- Code: [github.com/brouiht-ui/wraith](https://github.com/brouiht-ui/wraith)
+- Hackathon: [BNB Chain Privacy Hackathon on HackQuest](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon), Zama track
+
+Wraith is not related to Wraith Protocol, a separate stealth-address project on other chains.
 
 ## License
 

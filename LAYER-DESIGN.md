@@ -1,6 +1,6 @@
 # The private balance layer for BNB
 
-Design, 2026-12-18. Working name is still "Wraith", but that name is taken (see Prior art) and has to change before anything is public.
+Design, 2026-12-18. The project is named Wraith ([@WraithBNB](https://x.com/WraithBNB)). An unrelated project, Wraith Protocol, uses the same word on other chains (see Prior art).
 
 > **Bio:** The private balance for BNB. Deposit, send, swap and hold any token or stock with amounts and recipients hidden. No BN254, and nothing stored on-chain that a quantum computer can later unmask.
 
@@ -177,7 +177,7 @@ The claim we cannot make: "fully post-quantum". Zama's input proofs are not, and
 | BNB Intelligent Privacy Pool (Brevis + 0xbow) | Private withdrawals with compliance proofs | Privacy Pools uses BN254 |
 | Umbra / Nimbus (Solana, Robinhood Chain) | Private balance, send, swap, stocks | Not on BNB; migrating off BN254 |
 | Hinkal, Nullmask (on BNB) | Shielded balances | Proof systems not checked |
-| Wraith Protocol (CKB, EVM, Solana, Stellar) | Elliptic-curve stealth addresses | Classical cryptography; **owns the name** |
+| Wraith Protocol (CKB, EVM, Solana, Stellar) | Elliptic-curve stealth addresses | Classical cryptography; unrelated project with the same name |
 | ERC-8441 (draft) | ML-KEM announcements | Spending still on secp256k1 |
 | zama-confidential-payroll (GitHub) | Encrypted payroll on BNB testnet | Single-purpose, no address privacy seen |
 
@@ -231,5 +231,5 @@ Needed from outside: testnet BNB for the deployer and relayer wallets.
 - BEP-736: https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md
 - BNB docs, Privacy at Scale: https://docs.bnbchain.org/developer-kit/privacy-at-scale/
 - Umbra docs: https://docs.umbraprivacy.com/docs/introduction/what-is-umbra
-- Wraith Protocol (name clash): https://talk.nervos.org/t/wraith-protocol-stealth-address-payments-on-ckb/10186
+- Wraith Protocol (unrelated, same name): https://talk.nervos.org/t/wraith-protocol-stealth-address-payments-on-ckb/10186
 - zama-confidential-payroll: https://github.com/beaulowo/zama-confidential-payroll

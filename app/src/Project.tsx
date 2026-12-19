@@ -1,3 +1,4 @@
+import XProfile from "./XProfile.tsx";
 import { useState } from "react";
 import "./project.css";
 
@@ -99,21 +100,23 @@ npm run test:e2e`}</pre>
       <div>
         <dl className="checklist">
           <div><dt>HackQuest registration</dt><dd><a href={eventUrl} target="_blank" rel="noreferrer">Confirm on HackQuest ↗</a></dd></div>
-          <div><dt>Contract &amp; frontend code</dt><dd><a href={repo} target="_blank" rel="noreferrer">Private GitHub repo ↗</a></dd></div>
+          <div><dt>Contract &amp; frontend code</dt><dd><a href={repo} target="_blank" rel="noreferrer">GitHub repo ↗</a></dd></div>
           <div><dt>Project documentation</dt><dd><a href="#privacy">Read technical notes ↑</a></dd></div>
           <div><dt>BSC testnet deployment</dt><dd>Pending</dd></div>
           <div><dt>App website</dt><dd><a href="#top">Local demo only ↑</a></dd></div>
+          <div><dt>X profile</dt><dd><XProfile /></dd></div>
           <div><dt>Introductory X thread or article</dt><dd>Drafted</dd></div>
           <div><dt>Three-minute pitch video</dt><dd>Pending</dd></div>
         </dl>
-        <p>Before submission, give judges code access and provide links to the hosted app, published X introduction and video. Demonstrate a complete payment on BSC testnet.</p>
+        <p>Before submission, provide links to the hosted app, published X introduction and video. Demonstrate a complete payment on BSC testnet.</p>
       </div>
     </div>
     <footer className="endSheet">
-      <a href="#top" className="typeSign">Private balance<span>.</span></a>
+      <a href="#top" className="typeSign">Wraith<span>.</span></a>
       <div><p>Confidential payments for BNB Chain.<br/>Local prototype · Test funds only.</p>
         <div><b>Product</b><a href="#balance">Wallet</a><a href="#ledger">Ledger</a><a href="#project">Project</a></div>
-        <div><b>Resources</b><a href="#privacy">Documentation</a><a href="#walkthrough">Walkthrough</a><a href={eventUrl}>HackQuest ↗</a></div>
+        <div><b>Resources</b><a href="#privacy">Documentation</a><a href="#walkthrough">Walkthrough</a><a href={eventUrl}>HackQuest ↗</a><a href={repo} target="_blank" rel="noreferrer">GitHub ↗</a>
+          <XProfile /></div>
       </div>
       <a href="#top">Back to top ↑</a>
     </footer>
