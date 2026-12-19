@@ -87,3 +87,8 @@ code { font: 12px var(--mono); overflow-wrap: anywhere; }
 .record td { border-bottom: 1px solid var(--rule); padding: var(--s2) var(--s2) var(--s2) 0; white-space: nowrap; }
 .panel:has(.record) { overflow-x: auto; }
 @media (max-width: 520px) { h1 { font-size: 30px; } .record th:first-child, .record td:first-child { display: none; } }
+
+/* Outputs of one payment sit together: no rule between them, so they read as one indistinguishable group. */
+.record tr:has(+ tr.same) td { border-bottom-color: transparent; }
+.facts dd small { font: 11px var(--mono); color: var(--soft); margin-left: var(--s1); }
+.amt small:first-child { margin-right: 2px; }

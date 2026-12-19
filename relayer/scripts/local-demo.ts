@@ -4,7 +4,8 @@
 // Two things here are stand-ins and exist nowhere else:
 //  - 0x71 is a mock. Before relaying, this script runs the real ML-DSA-65 verifier on the
 //    request and tells the mock the answer. On BNB testnet the chain does this itself.
-//  - Payments are plain BNB. The local chain has no Zama contracts, so amounts are visible.
+//  - The encrypted token runs on Zama's local stand-in stack (see sdk/src/fhe-local.ts): same
+//    contracts and handles as the real network, but amounts are readable on the node.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,12 +14,16 @@ import { join } from "node:path";
 import { concat, createPublicClient, createTestClient, createWalletClient, hexToBytes, http, keccak256, parseAbi, parseEther, stringToBytes, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
-import { accountAbi, announcerAbi, executeHash, registryAbi, stealthAddress } from "../../sdk/src/account.ts";
-import { deriveStealthPublicKey, generateRecipient, sealMemo, verify } from "../../sdk/src/stealth.ts";
+import { accountAbi, executeHash, registryAbi, stealthAddress } from "../../sdk/src/account.ts";
+import { encryptAmounts } from "../../sdk/src/fhe-local.ts";
+import { buildSend } from "../../sdk/src/send.ts";
+import { generateRecipient, verify } from "../../sdk/src/stealth.ts";
+import { erc20Abi, routerAbi, wrapperAbi } from "../../sdk/src/token.ts";
 import { createRelayer } from "../src/relayer.ts";
 
-const CHAIN_PORT = 8546;
-const RELAY_PORT = 8787;
+const CHAIN_PORT = Number(process.env.CHAIN_PORT ?? 8546);
+const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8787);
+const OUT_FILE = process.env.OUT_FILE ?? new URL("../../app/src/deployment.local.json", import.meta.url);
 const rpc = `http://127.0.0.1:${CHAIN_PORT}`;
 const chain = { ...foundry, rpcUrls: { default: { http: [rpc] } } };
 const PRECOMPILE = "0x0000000000000000000000000000000000000071" as Address;
@@ -56,9 +61,20 @@ for (const a of [deployer, relayerAcct, privateKeyToAccount(devWalletKey), ...co
   await testClient.setBalance({ address: a.address, value: parseEther("10") });
 }
 
-async function deploy(name: string) {
+// Zama's local stand-in stack, captured once from a provisioned anvil (contracts/test/ProvisionAnvil.t.sol).
+const fheState = JSON.parse(readFileSync(new URL("./fhe-local-state.json", import.meta.url), "utf8")) as Record<Address, { nonce: number; code?: Hex; storage?: Record<Hex, Hex> }>;
+for (const [address, a] of Object.entries(fheState) as [Address, (typeof fheState)[Address]][]) {
+  if (a.code) await testClient.setCode({ address, bytecode: a.code });
+  for (const [slot, value] of Object.entries(a.storage ?? {}) as [Hex, Hex][]) await testClient.setStorageAt({ address, index: slot, value });
+  await testClient.setNonce({ address, nonce: a.nonce });
+}
+// The stand-in contracts call Foundry's test-only address to pause gas metering. On a plain
+// node nothing lives there and the call reverts, so put a do-nothing contract at it.
+await testClient.setCode({ address: "0x7109709ECfa91a80626fF3989D68f67F5b1DD12D", bytecode: "0x00" });
+
+async function deploy(name: string, args: unknown[] = []) {
   const a = artifact(name);
-  return (await mined(await wallet(deployer).deployContract({ abi: a.abi, bytecode: a.bytecode.object }))).contractAddress!;
+  return (await mined(await wallet(deployer).deployContract({ abi: a.abi, bytecode: a.bytecode.object, args }))).contractAddress!;
 }
 const announcer = await deploy("Announcer");
 const factory = await deploy("StealthAccountFactory");
@@ -67,6 +83,22 @@ await testClient.setCode({ address: PRECOMPILE, bytecode: (await publicClient.ge
 for (const c of contacts) {
   await mined(await wallet(c.account).writeContract({ address: registry, abi: registryAbi, functionName: "register", args: [toHex(c.keys.metaAddress)] }));
 }
+
+// A play dollar, its encrypted wrapper, and the router that sends it with decoys.
+const UNIT = 10n ** 6n;
+const usd = await deploy("StockToken", ["Test Dollar", "tUSD"]);
+const privateUsd = await deploy("ConfidentialWrapper", [usd, "Private Test Dollar", "pUSD"]);
+const router = await deploy("SendRouter", [announcer]);
+const FOREVER = 2 ** 48 - 1;
+await mined(await wallet(deployer).writeContract({ address: usd, abi: erc20Abi, functionName: "mint", args: [privateKeyToAccount(devWalletKey).address, 5_000n * UNIT] }));
+for (const c of contacts) {
+  const w = wallet(c.account);
+  await mined(await w.writeContract({ address: usd, abi: erc20Abi, functionName: "mint", args: [c.account.address, 50_000n * UNIT] }));
+  await mined(await w.writeContract({ address: usd, abi: erc20Abi, functionName: "approve", args: [privateUsd, 50_000n * UNIT] }));
+  await mined(await w.writeContract({ address: privateUsd, abi: wrapperAbi, functionName: "wrap", args: [c.account.address, 50_000n * UNIT] }));
+  await mined(await w.writeContract({ address: privateUsd, abi: wrapperAbi, functionName: "setOperator", args: [router, FOREVER] }));
+}
+const STIPEND = parseEther("0.02");
 
 const relayer = createRelayer({ publicClient, walletClient: wallet(relayerAcct), account: relayerAcct, chain, factory, accountCreationCode: creationCode });
 
@@ -91,11 +123,13 @@ publicClient.watchContractEvent({
       const owner = log.args.owner!.toLowerCase();
       if (welcomed.has(owner)) continue;
       welcomed.add(owner);
-      const amount = parseEther("0.25");
-      const d = deriveStealthPublicKey(hexToBytes(log.args.metaAddress!));
-      const to = stealthAddress(factory, creationCode, d.publicKey);
-      await mined(await wallet(mara.account).writeContract({ address: announcer, abi: announcerAbi, functionName: "announce", args: [to, toHex(d.announcement.viewTag, { size: 1 }), toHex(d.announcement.ciphertext), toHex(sealMemo(amount / 10n ** 9n, d.memoKey))] }));
-      await mined(await wallet(mara.account).sendTransaction({ to, value: amount }));
+      // 250 private dollars to the newcomer, hidden among three zero-value decoys.
+      const send = await buildSend({
+        encrypt: (x) => encryptAmounts(publicClient, x), router, factory, accountCreationCode: creationCode, sender: mara.account.address,
+        recipient: hexToBytes(log.args.metaAddress!), amount: 250n * UNIT,
+        decoys: [contacts[1]!, contacts[2]!, contacts[1]!].map((c) => c.keys.metaAddress),
+      });
+      await mined(await wallet(mara.account).writeContract({ address: router, abi: routerAbi, functionName: "send", args: [privateUsd, send.outputs, send.inputProof, STIPEND], value: STIPEND * BigInt(send.outputs.length) }));
     }
   },
 });
@@ -114,13 +148,13 @@ createServer(async (req, res) => {
     }
     return send(200, await relayer.info());
   } catch (e) {
-    send((e as { status?: number }).status ?? 500, { error: (e as Error).message });
+    send((e as { status?: number }).status ?? 500, { error: (e as Error).message, required: (e as { required?: string }).required });
   }
 }).listen(RELAY_PORT, () => console.log(`local demo ready: chain ${rpc}, relayer http://127.0.0.1:${RELAY_PORT}`));
 
-writeFileSync(new URL("../../app/src/deployment.local.json", import.meta.url), JSON.stringify({
+writeFileSync(OUT_FILE, JSON.stringify({
   network: "Local demo chain", chainId: chain.id, rpcUrl: rpc, relayerUrl: `http://127.0.0.1:${RELAY_PORT}`,
   announcer, factory, registry, accountCreationCode: creationCode, startBlock: 0,
-  privateAmounts: false, devWalletKey,
+  usd, privateUsd, router, fheMode: "local-stand-in", devWalletKey,
   contacts: contacts.map((c) => ({ name: c.name, address: c.account.address })),
 }, null, 2));

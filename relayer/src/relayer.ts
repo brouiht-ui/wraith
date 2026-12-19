@@ -28,9 +28,12 @@ const FIRST_SPEND_GAS_BUDGET = 1_200_000n;
 
 class Reject extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  /** For a fee rejection: the fee that would have been accepted, so the client can re-sign. */
+  required?: string;
+  constructor(message: string, status = 400, required?: bigint) {
     super(message);
     this.status = status;
+    this.required = required?.toString();
   }
 }
 
@@ -78,7 +81,7 @@ export function createRelayer(cfg: RelayerConfig) {
     }
     const gasPrice = await cfg.publicClient.getGasPrice();
     const required = (gas * gasPrice * margin) / 100n;
-    if (req.fee < required) throw new Reject(`fee too low: need at least ${required} wei`, 402);
+    if (req.fee < required) throw new Reject(`fee too low: need at least ${required} wei`, 402, required);
     return { args, gas };
   }
 
@@ -129,7 +132,7 @@ export function createRelayer(cfg: RelayerConfig) {
       if (req.method === "POST" && req.url === "/relay") return send(res, 200, await relay(await readJson(req)));
       send(res, 404, { error: "not found" });
     } catch (e) {
-      if (e instanceof Reject) return send(res, e.status, { error: e.message });
+      if (e instanceof Reject) return send(res, e.status, { error: e.message, required: e.required });
       send(res, 500, { error: "relayer error" });
     }
   });
