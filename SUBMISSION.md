@@ -1,95 +1,97 @@
-# Hackathon submission checklist
+# 黑客松参赛提交清单
 
-BNB Chain Privacy Hackathon, HackQuest. [Zama track deadline](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon) is January 15, 2027 at 23:59 UTC. Last updated Dec 19, 2026.
+[English](SUBMISSION.en.md)
 
-## The four required links
+BNB Chain Privacy Hackathon（BNB Chain 隐私黑客松），HackQuest。[Zama 组别的截止时间](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon)为 2027 年 1 月 15 日 23:59 UTC。最后更新于 2026 年 12 月 19 日。
 
-| Link | Status | What is left |
+## 四个必须提交的链接
+
+| 链接 | 状态 | 尚待完成 |
 |---|---|---|
-| Project codebase | [GitHub](https://github.com/brouiht-ui/wraith), public | Done |
-| App website | [wraithbnb.com](https://wraithbnb.com), hosted. **Wallet and agent screens only work against a local chain** | Deploy contracts to BNB testnet, wire Zama's relayer SDK and a wallet connection, redeploy |
-| X post introducing the product | Draft below | Confirm name, publish thread and add its URL |
-| Video pitch | **Not made** | Zama asks for about 3 minutes; record once testnet works |
+| 项目代码库 | [GitHub](https://github.com/brouiht-ui/wraith)，公开 | 已完成 |
+| 应用网站 | [wraithbnb.com](https://wraithbnb.com)，已上线。**钱包和代理界面只能连接本地链使用** | 把合约部署到 BNB 测试网，接入 Zama 的中继方 SDK 和钱包连接功能，重新部署 |
+| 介绍产品的 X 帖子 | 草稿见下文 | 确认名称，发布连续帖文并补上其 URL |
+| 视频介绍 | **尚未制作** | Zama 要求约 3 分钟；待测试网可用后录制 |
 
-## Zama track requirements
+## Zama 组别的要求
 
-| Requirement | Status |
+| 要求 | 状态 |
 |---|---|
-| Uses Zama's confidential tokens | Yes: ERC-7984 wrapper, send router, batch swap |
-| Runs on BNB testnet | **No.** Scripted and rehearsed on a fork; the deployer wallet has no test BNB |
-| Live web demo | **No.** Local only |
-| Demonstrates the privacy benefit end to end | Locally yes, with stand-in encryption. On testnet not yet |
+| 使用 Zama 的保密代币 | 是：ERC-7984 封装合约、发送路由合约、批量兑换 |
+| 在 BNB 测试网上运行 | **否。** 已写成脚本并在分叉链上演练过；部署钱包没有测试 BNB |
+| 可在线使用的 Web 演示 | **否。** 只有本地版本 |
+| 完整展示隐私方面的好处 | 本地可以，使用的是替代加密。测试网上还不行 |
 
-## Blocked on a person
+## 需要由人处理的事项
 
-- Register the project on HackQuest.
-- Send about 0.05 test BNB to the deployer wallet.
-- Name: **Wraith** ([@WraithBNB](https://x.com/WraithBNB)). An unrelated project called Wraith Protocol exists on other chains.
-- Decide when the repo goes public.
+- 在 HackQuest 上登记项目。
+- 向部署钱包发送约 0.05 测试 BNB。
+- 名称：**Wraith**（[@WraithBNB](https://x.com/WraithBNB)）。其他链上有一个名为 Wraith Protocol 的项目，与本项目无关。
+- 决定代码库何时公开。
 
-## Blocked on a date
+## 需要等待的日期
 
-- Dec 21, 2026 06:30 UTC: the `0x71` precompile reaches BNB testnet. First chance to test real post-quantum signatures on chain.
+- 2026 年 12 月 21 日 06:30 UTC：`0x71` 预编译合约登陆 BNB 测试网。这是首次可以在链上测试真实后量子签名的机会。
 
-## Agent wallets (added Dec 19)
+## 代理钱包（12 月 19 日新增）
 
-Built and tested on the local chain: the `AgentAllowance` contract (39 tests; attack testing found and fixed two bugs, a reentrancy through the stipend call and a missing decrypt permission), `sdk/src/agent.ts`, the `agent/` tool server, and seeded demo agents. Not done: agent screens in the app (the front end is being built against a mock in `app/src/agents.ts`), testnet deployment, and a measurement of Zama's per-transaction compute cap on a 4-output `pay`.
+已在本地链上开发并测试：`AgentAllowance` 合约（39 项测试；攻击测试发现并修复了两个漏洞，一个是通过手续费备用金调用发生的重入，另一个是缺少解密权限）、`sdk/src/agent.ts`、`agent/` 工具服务器，以及预置的演示代理。尚未完成：应用中的代理界面（前端正对照 `app/src/agents.ts` 中的模拟实现开发）、测试网部署，以及在 4 个输出的 `pay` 上测量 Zama 的单笔交易计算上限。
 
-## Mainnet deployment (Dec 19)
+## 主网部署（12 月 19 日）
 
-Contracts are deployed on BNB Chain mainnet (chain 56); addresses are in the README and `app/src/deployment.mainnet.json`. The Zama track asks for **BSC testnet**, so a testnet deployment is still needed for the submission. The deployer has no test BNB yet.
+合约已部署到 BNB Chain 主网（链 ID 56）；地址见 README 和 `app/src/deployment.mainnet.json`。Zama 组别要求的是 **BSC 测试网**，因此参赛提交仍需要一次测试网部署。部署钱包目前还没有测试 BNB。
 
-## Build order from here
+## 接下来的开发顺序
 
-1. Testnet deploy, then swap the app's encrypt/read functions to Zama's relayer SDK.
-2. Wallet connection in the app.
-3. Test `0x71` and Zama decryption for one-time accounts on testnet.
-4. Host the app. Rename. Make the repo public.
-5. Swap screen, auditor disclosure, cover spends (in that order, as time allows).
-6. X post, video, submit.
+1. 部署到测试网，然后把应用中负责加密和读取的函数换成 Zama 的中继方 SDK。
+2. 应用中的钱包连接功能。
+3. 在测试网上测试 `0x71`，以及 Zama 对一次性账户的解密。
+4. 托管应用。改名。公开代码库。
+5. 兑换界面、面向审计方的披露功能、掩护性支出（按此顺序，视时间而定）。
+6. X 帖子、视频、提交。
 
-## Project information for HackQuest
+## 提交给 HackQuest 的项目信息
 
-**X profile** — [@WraithBNB](https://x.com/WraithBNB)
+**X 账号** — [@WraithBNB](https://x.com/WraithBNB)
 
-**Name** — Wraith
+**名称** — Wraith
 
-**Track** — Zama — Confidential Onchain Finance
+**组别** — Zama — Confidential Onchain Finance
 
-**Tagline** — Send confidential payments to one-time accounts on BNB Chain.
+**一句话简介** — 在 BNB Chain 上向一次性账户发送保密付款。
 
-**Category** — Payments, wallet infrastructure, privacy
+**类别** — 支付、钱包基础设施、隐私
 
-**Logo** — [Project mark](app/public/mark.png)
+**标志** — [项目标志](app/public/mark.png)
 
-### Problem and audience
+### 问题与目标用户
 
-Paying a contractor from a public wallet can expose their rate and make repeat payments easy to follow. Even when a token hides the amount, a recurring address can identify the recipient. We want wallet developers to be able to protect both parts of a payment.
+从公开钱包向承包商付款，可能暴露对方的收费标准，也让重复付款很容易被追踪。即使代币隐藏了金额，反复出现的地址仍可能让人认出收款方。我们希望钱包开发者能够同时保护一笔付款的这两个方面。
 
-### Product
+### 产品
 
-Private Balance pairs confidential tokens with fresh receiving accounts. A sender converts test dollars into their confidential equivalent. Each wallet payment produces four shuffled outputs. One carries the payment and three carry encrypted zeros. All four receive the same gas stipend. The recipient scans announcements locally and signs an onward payment for a relayer to submit.
+Private Balance（私密余额）把保密代币与全新的收款账户结合起来。付款方把测试美元兑换成对应的保密版本。每一笔钱包付款都会产生四个顺序打乱的输出。一个承载付款，三个承载加密的零。四个输出收到的手续费备用金相同。收款方在本地扫描公告，并签署一笔后续付款，交由中继方提交。
 
-### How Zama is used
+### 如何使用 Zama
 
-The payment router operates on encrypted ERC-7984 amounts. The token contract updates balances without requiring the app to publish the amount of each output. The intended access policy lets holders decrypt their balances and transfer participants read their own transfer amounts. The wallet verifies incoming value against the balance because a sender can write an inaccurate memo.
+付款路由合约处理的是加密的 ERC-7984 金额。代币合约更新余额时，不需要应用公布每个输出的金额。预期的访问策略让持有人可以解密自己的余额，让转账参与方可以读取自己的转账金额。由于付款方可能写下不准确的备注，钱包会对照余额核实收到的金额。
 
-### What remains public
+### 哪些信息仍然公开
 
-The initial conversion amount, sending account, token contract, transaction time, output addresses and gas stipends remain visible. A later spend can suggest which output held value. Relayed spends currently have one output. Anyone running the local test node can read the test amounts. The design offers no guarantee of anonymity.
+最初的兑换金额、发送账户、代币合约、交易时间、输出地址和手续费备用金仍然可见。之后的一次支出可能透露哪个输出存有资金。经中继方提交的支出目前只有一个输出。任何运行本地测试节点的人都能读取测试金额。本设计不提供任何匿名性保证。
 
-### Implementation and readiness
+### 实现与完成程度
 
-Solidity, Foundry, OpenZeppelin Confidential Contracts, Zama FHEVM, TypeScript, React, Vite and viem. The SDK uses ML-KEM-768 for payment discovery and ML-DSA-65 for signatures. The custom derivation is experimental and unaudited. The Windows demo uses a local FHE test environment and simulated chain verification. The BSC testnet deployment, native signature verification and authorized decryption on the live network still require validation. Only test funds are supported.
+Solidity、Foundry、OpenZeppelin Confidential Contracts、Zama FHEVM、TypeScript、React、Vite 和 viem。SDK 使用 ML-KEM-768 来发现付款，使用 ML-DSA-65 来签名。自定义的派生方案属于实验性质，未经审计。Windows 演示使用本地 FHE 测试环境和模拟的链上验证。BSC 测试网部署、原生签名验证以及在线上网络进行的授权解密仍有待验证。只支持测试资金。
 
-### Reproduction
+### 复现步骤
 
-Follow [README](README.md) to start the local chain and app. Publish a receiving key, check the incoming test payment, then compare the four public outputs with your inbox. Convert test dollars and review a send. Pay onward from a received account and inspect the relayer entry. Use the [design notes](LAYER-DESIGN.md) for limitations.
+按照 [README](README.md) 启动本地链和应用。发布收款密钥，查看收到的测试付款，然后把四个公开输出与你的收件箱对照。兑换测试美元并检查一次发送。从一个收到款项的账户继续付款，并查看中继方的记录。各项限制请参阅[设计说明](LAYER-DESIGN.md)。
 
-## Introductory X thread draft
+## X 介绍帖文草稿
 
-1/ Paying a contractor onchain can reveal their rate and connect months of payments. We built a local prototype for BNB Chain that pairs encrypted amounts with a new receiving account for every payment.
+1/ 在链上向承包商付款，可能泄露对方的收费标准，并把几个月的付款串联起来。我们为 BNB Chain 做了一个本地原型，把加密金额与每笔付款专用的新收款账户结合起来。
 
-2/ One wallet send creates four outputs. One carries the payment and the others carry encrypted zeros. Each gets the same gas stipend. Recipients scan announcements on their own device.
+2/ 钱包的一次发送会产生四个输出。一个承载付款，其余的承载加密的零。每个输出收到的手续费备用金相同。收款方在自己的设备上扫描公告。
 
-3/ The public ledger still shows addresses and timing. Spending later can offer clues. Our local demo uses simulated encryption infrastructure, and we still need to validate the flow on BSC testnet for the Zama track.
+3/ 公开账本仍会显示地址和时间。之后的支出可能留下线索。我们的本地演示使用模拟的加密基础设施，仍需在 BSC 测试网上验证整个流程，才能满足 Zama 组别的要求。
