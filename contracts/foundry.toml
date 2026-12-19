@@ -1,0 +1,30 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["dependencies"]
+test = "test"
+solc_version = "0.8.27"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 800
+cbor_metadata = false
+bytecode_hash = "none"
+ffi = true
+fs_permissions = [{ access = "read", path = "../sdk" }]
+
+[fuzz]
+runs = 256
+
+[fmt]
+line_length = 120
+
+[dependencies]
+forge-std = "1.11.0"
+"@encrypted-types" = "0.0.4"
+"@fhevm-solidity" = "0.14.9"
+"@fhevm-forge" = "0.14.1"
+"@openzeppelin-contracts" = "5.6.1"
+"@openzeppelin-confidential-contracts" = { version = "0.5.3", git = "https://github.com/OpenZeppelin/openzeppelin-confidential-contracts.git", tag = "v0.5.3" }
+
+[soldeer]
+remappings_generate = false

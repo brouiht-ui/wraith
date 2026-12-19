@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx", "strict": true, "noEmit": true, "skipLibCheck": true, "resolveJsonModule": true,
+    "allowImportingTsExtensions": true, "noUncheckedIndexedAccess": true, "types": ["vite/client"]
+  },
+  "include": ["src", "../sdk/src"],
+  "exclude": ["../sdk/src/ffi.ts", "../sdk/src/*.test.ts"]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "wraith",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "sdk",
+    "relayer",
+    "app"
+  ],
+  "scripts": {
+    "test:sdk": "npm test -w sdk",
+    "test:contracts": "cd contracts && forge test",
+    "test:e2e": "npm test -w relayer",
+    "demo:chain": "node relayer/scripts/local-demo.ts",
+    "demo:app": "npm run dev -w app"
+  }
+}
