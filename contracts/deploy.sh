@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Deploys the layer to BNB testnet (chain 97) and writes app/src/deployment.testnet.json.
+# Deploys the layer to BNB testnet (chain 97) or BNB Chain (56) and writes app/src/deployment.<network>.json.
+# The tokens it creates are stand-ins with an open faucet and no value, on either network.
 # Needs contracts/.env with PRIVATE_KEY and RPC_URL. Override either from the environment
 # to rehearse against a fork:  RPC_URL=http://127.0.0.1:8547 PRIVATE_KEY=0x... ./deploy.sh
 set -euo pipefail
@@ -7,7 +8,13 @@ cd "$(dirname "$0")"
 ENV_RPC="${RPC_URL:-}"; ENV_KEY="${PRIVATE_KEY:-}"
 set -a; . ./.env; set +a
 RPC_URL="${ENV_RPC:-$RPC_URL}"; PRIVATE_KEY="${ENV_KEY:-$PRIVATE_KEY}"
-OUT_FILE="${OUT_FILE:-../app/src/deployment.testnet.json}"
+CHAIN_ID=$(cast chain-id --rpc-url "$RPC_URL")
+case "$CHAIN_ID" in
+  97) NETWORK="BNB testnet"; SLUG=testnet ;;
+  56) NETWORK="BNB Chain"; SLUG=mainnet ;;
+  *) echo "unsupported chain $CHAIN_ID"; exit 1 ;;
+esac
+OUT_FILE="${OUT_FILE:-../app/src/deployment.$SLUG.json}"
 
 FROM=$(cast wallet address --private-key "$PRIVATE_KEY")
 START_BAL=$(cast balance "$FROM" --rpc-url "$RPC_URL")
@@ -56,7 +63,7 @@ END_BAL=$(cast balance "$FROM" --rpc-url "$RPC_URL")
 CODE=$(python -I -c "import json; print(json.load(open('out/StealthAccount.sol/StealthAccount.json'))['bytecode']['object'])")
 cat > "$OUT_FILE" <<JSON
 {
-  "network": "BNB testnet",
+  "network": "$NETWORK",
   "chainId": $(cast chain-id --rpc-url "$RPC_URL"),
   "startBlock": $START_BLOCK,
   "privateAmounts": true,

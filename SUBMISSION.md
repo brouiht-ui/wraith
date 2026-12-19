@@ -35,6 +35,10 @@ BNB Chain Privacy Hackathon, HackQuest. [Zama track deadline](https://www.hackqu
 
 Built and tested on the local chain: the `AgentAllowance` contract (39 tests; attack testing found and fixed two bugs, a reentrancy through the stipend call and a missing decrypt permission), `sdk/src/agent.ts`, the `agent/` tool server, and seeded demo agents. Not done: agent screens in the app (the front end is being built against a mock in `app/src/agents.ts`), testnet deployment, and a measurement of Zama's per-transaction compute cap on a 4-output `pay`.
 
+## Mainnet deployment (Dec 19)
+
+Contracts are deployed on BNB Chain mainnet (chain 56); addresses are in the README and `app/src/deployment.mainnet.json`. The Zama track asks for **BSC testnet**, so a testnet deployment is still needed for the submission. The deployer has no test BNB yet.
+
 ## Build order from here
 
 1. Testnet deploy, then swap the app's encrypt/read functions to Zama's relayer SDK.

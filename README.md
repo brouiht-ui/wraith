@@ -10,7 +10,7 @@ Hold and send money on BNB Chain where the amount is encrypted, the recipient is
 
 Built for the BNB Chain Privacy Hackathon (Dec 15, 2026 to Jan 15, 2027), Zama track.
 
-> **Status: local demo.** Everything below runs end to end on one machine. It is not deployed to BNB testnet yet, and two pieces are stand-ins when run locally. See [What is real and what is a stand-in](#what-is-real-and-what-is-a-stand-in). Unaudited. Test money only.
+> **Status: contracts deployed on BNB Chain; the app is still a local demo.** The contracts are on mainnet (addresses below), but the website runs against a local chain, where two pieces are stand-ins. See [What is real and what is a stand-in](#what-is-real-and-what-is-a-stand-in). Unaudited. Test money only.
 
 ## What it does
 
@@ -43,6 +43,31 @@ Limits specific to agents:
 - Money an agent receives lands in its own one-time accounts, outside the owner's limit.
 - There is no way to change an allowance's agent address. If the key leaks: pause, withdraw, create a new one.
 - In the app, the agent's keys are created and kept in the browser, and "Test payment" stands in for the agent. A real agent uses the tool server.
+
+## Deployed on BNB Chain (mainnet, chain 56)
+
+Deployed Dec 19, 2026 by `0xc2A6aFF6C3b6db529Ce1989E6cBf7152efE3f2Ad`. **Unaudited.** The tokens are stand-ins with an open faucet and no value; do not send real assets to these contracts.
+
+| Contract | Address |
+|---|---|
+| MetaRegistry | [`0xAF0e4e21876BAA1aaE6C275AD95352E0fA63F9f1`](https://bscscan.com/address/0xAF0e4e21876BAA1aaE6C275AD95352E0fA63F9f1) |
+| Announcer | [`0x53884Fe43Df6eF39373a37E0EA30D7D5efd5f199`](https://bscscan.com/address/0x53884Fe43Df6eF39373a37E0EA30D7D5efd5f199) |
+| StealthAccountFactory | [`0x9890a6F53dFbf27B908A0B070f8a89Fa2BbdbB70`](https://bscscan.com/address/0x9890a6F53dFbf27B908A0B070f8a89Fa2BbdbB70) |
+| SendRouter | [`0x7196Ed4329D798F6628a5BABe8700422b10D0B40`](https://bscscan.com/address/0x7196Ed4329D798F6628a5BABe8700422b10D0B40) |
+| AgentAllowance | [`0xbcD6C4BCbD00AB7e8Da0641DeE5372B04CEd0bC2`](https://bscscan.com/address/0xbcD6C4BCbD00AB7e8Da0641DeE5372B04CEd0bC2) |
+| BatchSwap | [`0x329a76AD511221A1A400d27C01F06BB4128C98bb`](https://bscscan.com/address/0x329a76AD511221A1A400d27C01F06BB4128C98bb) |
+| Test Dollar (tUSD) | [`0x763f924659634BB1de18d07b31b07389B68a10B5`](https://bscscan.com/address/0x763f924659634BB1de18d07b31b07389B68a10B5) |
+| Confidential Test Dollar (ctUSD) | [`0x067A804Cf8f84793146287c7328E1006833E812a`](https://bscscan.com/address/0x067A804Cf8f84793146287c7328E1006833E812a) |
+| Test pool (tUSD/tAAPL) | [`0xd70DF5052BE47113136c7b644F2B64D17CbD9Cde`](https://bscscan.com/address/0xd70DF5052BE47113136c7b644F2B64D17CbD9Cde) |
+
+The full list, including the three stand-in stocks, is in [app/src/deployment.mainnet.json](app/src/deployment.mainnet.json).
+
+What works there today, and what does not:
+
+- Zama's contracts are live on BNB Chain, so the encrypted token, the 4-output send and agent allowances can run. A first encrypted deposit was rehearsed on a copy of mainnet; nothing has been sent on mainnet itself beyond the deployment.
+- **Spending from a one-time account does not work on mainnet yet.** It needs the `0x71` post-quantum verifier, which is not active there.
+- **The website does not use these contracts yet.** It still talks to a local chain. Wiring it needs Zama's real encryption SDK and a wallet connection.
+- Not on BNB testnet. The hackathon's Zama track asks for testnet, so that deployment is still owed.
 
 ## Run it
 
