@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import "./hero.css";
+import { t, tl } from "./i18n.tsx";
 
 const sequence = [
   "Read receiving key", "Derive one-time account", "Generate three decoys",
@@ -145,30 +146,30 @@ export default function LedgerHero({ paused }: { paused: boolean }) {
 export function Landing({paused, toggle, network}: {paused:boolean;toggle:()=>void;network:string}) {
   return <section className="landing" aria-labelledby="headline">
     <div className="pitch">
-      <h1 id="headline">Private<br/>payments<br/>on BNB<span>.</span></h1>
-      <p>Private balances for people and AI agents. Pay a fresh account each time, hide the amount, and give an agent a budget nobody can see.</p>
-      <div className="pitchLinks"><a href="#balance">Open wallet</a><a href="#agents">Agent wallets</a><a href="#project">How it works</a></div>
+      <h1 id="headline">{tl("Private\npayments\non BNB")}<span>{t(".")}</span></h1>
+      <p>{t("Private balances for people and AI agents. Pay a fresh account each time, hide the amount, and give an agent a budget nobody can see.")}</p>
+      <div className="pitchLinks"><a href="#balance">{t("Open wallet")}</a><a href="#agents">{t("Agent wallets")}</a><a href="#project">{t("How it works")}</a></div>
     </div>
     <div className="terminal">
-      <div className="prompt"><span>&gt;</span> payment simulation<i/></div>
+      <div className="prompt"><span>&gt;</span> {t("payment simulation")}<i/></div>
       <div className="codeRows" aria-hidden="true">{Array.from({length:24},(_,i)=>
         <div key={i} style={{paddingLeft:(i%6)*3+"%"}}>
           {Array.from({length:2+i%4},(_,j)=><i key={j} style={{width:5+(i*7+j*11)%16+"%"}} />)}
         </div>)}</div>
       <div className="beam" aria-hidden="true"/>
-      <button className="motion" type="button" onClick={toggle} aria-label={paused?"Play animation":"Pause animation"}>{paused?"▶":"Ⅱ"}</button>
+      <button className="motion" type="button" onClick={toggle} aria-label={paused?t("Play animation"):t("Pause animation")}>{paused?"▶":"Ⅱ"}</button>
     </div>
-    <ol className="sequence" aria-label="Illustrated payment flow">
-      {sequence.map((s,i)=><li key={s} style={{animationDelay:i*0.6+"s"}}><span>00{i+1}</span>{s}</li>)}
+    <ol className="sequence" aria-label={t("Illustrated payment flow")}>
+      {sequence.map((s,i)=><li key={s} style={{animationDelay:i*0.6+"s"}}><span>00{i+1}</span>{t(s)}</li>)}
     </ol>
     <div className="specs">
       <dl>
-        <div><dt>Type</dt><dd>Payments for people and AI agents</dd></div>
-        <div><dt>Track</dt><dd>Zama / BNB Privacy Hackathon</dd></div>
-        <div><dt>Token</dt><dd>ERC-7984</dd></div>
-        <div><dt>Network</dt><dd>{network}</dd></div>
+        <div><dt>{t("Type")}</dt><dd>{t("Payments for people and AI agents")}</dd></div>
+        <div><dt>{t("Track")}</dt><dd>{t("Zama / BNB Privacy Hackathon")}</dd></div>
+        <div><dt>{t("Token")}</dt><dd>ERC-7984</dd></div>
+        <div><dt>{t("Network")}</dt><dd>{network}</dd></div>
       </dl>
-      <a href="#balance" aria-label="Scroll to wallet"><span>↓</span><span>↓</span><span>↓</span></a>
+      <a href="#balance" aria-label={t("Scroll to wallet")}><span>↓</span><span>↓</span><span>↓</span></a>
     </div>
   </section>;
 }

@@ -7,6 +7,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { registryAbi } from "../../sdk/src/account.ts";
 import { agentPay, allowanceActivity, createAllowance, fundAllowance, listAllowances, newNoteKey, readAllowance, setDailyLimit, setPaused, withdrawAllowance, type AllowancePayment, type AllowanceState } from "../../sdk/src/agent.ts";
 import { generateRecipient } from "../../sdk/src/stealth.ts";
+import { t } from "./i18n.tsx";
 import { OUTPUTS, cfg, chain, directory, encrypt, live, lookupMeta, mined, publicClient, read, stipendPerOutput, walletAddress, walletClient, walletState } from "./lib.ts";
 
 type Keys = { name: string; key: Hex; seedHex: Hex; noteKey: Hex };
@@ -55,7 +56,7 @@ async function view(id: bigint, ownerName: string): Promise<Agent> {
   const spentToday = block.timestamp >= state.periodStart + DAY ? 0n : state.spent;
   const room = state.dailyLimit > spentToday ? state.dailyLimit - spentToday : 0n;
   const mine = state.owner.toLowerCase() === walletAddress.toLowerCase();
-  return { ...state, name: keys?.name ?? `Agent ${id}`, mine, ownerName: mine ? "you" : ownerName, hasKeys: !!keys, spentToday, leftToday: room < state.balance ? room : state.balance, gas, activity };
+  return { ...state, name: keys?.name ?? t("Agent {0}", id.toString()), mine, ownerName: mine ? t("you") : ownerName, hasKeys: !!keys, spentToday, leftToday: room < state.balance ? room : state.balance, gas, activity };
 }
 
 /** Agents the main wallet owns, then the examples the demo chain seeded. */
@@ -64,7 +65,7 @@ export async function loadAgents(): Promise<{ mine: Agent[]; examples: Agent[]; 
   if (live && !walletState().unlocked) return { mine: [], examples: [], locked: true };
   const owned = await listAllowances(publicClient, { allowance, owner: walletAddress, fromBlock: BigInt(cfg.startBlock) });
   const [mine, examples] = await Promise.all([
-    Promise.all(owned.map((a) => view(a.id, "you"))),
+    Promise.all(owned.map((a) => view(a.id, t("you")))),
     Promise.all((extra.agents ?? []).map((a) => view(BigInt(a.id), a.owner))),
   ]);
   return { mine: mine.reverse(), examples };
@@ -81,11 +82,11 @@ export async function createAgent(input: { name: string; funds: bigint; dailyLim
   const seedHex = toHex(crypto.getRandomValues(new Uint8Array(32)));
   saveKeys(account.address, { name: input.name, key, seedHex, noteKey: newNoteKey() });
 
-  step("Opening the allowance and funding it…");
+  step(t("Opening the allowance and funding it…"));
   const { id } = await createAllowance(walletClient, publicClient, { allowance, token: cfg.privateUsd, encrypt, agent: account.address, funds: input.funds, dailyLimit: input.dailyLimit, gas: AGENT_GAS });
 
   // So other agents and people can pay it by address.
-  step("Publishing the agent's receiving key…");
+  step(t("Publishing the agent's receiving key…"));
   const meta = generateRecipient(hexToBytes(seedHex)).metaAddress;
   await mined(await agentWallet(key).writeContract({ address: cfg.registry, abi: registryAbi, functionName: "register", args: [toHex(meta)] }));
   return id;
@@ -101,7 +102,7 @@ export const withdrawAgent = (id: bigint) => withdrawAllowance(walletClient, pub
 /** Who an agent can pay by name: the demo contacts and every other agent with a published key. */
 export function payees(self: Agent, all: Agent[]): { name: string; address: Address }[] {
   const others = all.filter((a) => a.agent.toLowerCase() !== self.agent.toLowerCase() && a.hasKeys).map((a) => ({ name: a.name, address: a.agent }));
-  return [...others, ...cfg.contacts, ...(live ? [{ name: "Your wallet", address: walletAddress }] : [])];
+  return [...others, ...cfg.contacts, ...(live ? [{ name: t("Your wallet"), address: walletAddress }] : [])];
 }
 
 /**
@@ -110,14 +111,14 @@ export function payees(self: Agent, all: Agent[]): { name: string; address: Addr
  */
 export async function payAsAgent(agent: Agent, to: { name: string; address: Address }, amount: bigint, purpose: string) {
   const keys = keysOf(agent.agent);
-  if (!keys) throw new Error("This browser does not hold that agent's key.");
+  if (!keys) throw new Error(t("This browser does not hold that agent's key."));
   const dir = await directory();
   const recipient = await lookupMeta(to.address, dir);
   const others = [...dir].filter(([owner]) => owner !== to.address.toLowerCase()).map(([, m]) => m);
-  if (others.length === 0) { if (!live) throw new Error("There is nobody else registered to act as cover yet."); others.push(recipient); }
+  if (others.length === 0) { if (!live) throw new Error(t("There is nobody else registered to act as cover yet.")); others.push(recipient); }
   const decoys = Array.from({ length: OUTPUTS - 1 }, () => others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!);
   const stipendEach = await stipendPerOutput();
-  if (agent.gas < stipendEach * BigInt(OUTPUTS)) throw new Error("The agent does not hold enough BNB for the four stipends.");
+  if (agent.gas < stipendEach * BigInt(OUTPUTS)) throw new Error(t("The agent does not hold enough BNB for the four stipends."));
   return agentPay(agentWallet(keys.key), publicClient, {
     allowance, id: agent.id, encrypt, read, factory: cfg.factory, accountCreationCode: cfg.accountCreationCode,
     recipient, amount, decoys, stipendEach, noteKey: keys.noteKey, note: { to: to.name, purpose },

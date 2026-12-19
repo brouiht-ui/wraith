@@ -36,7 +36,7 @@
 .briefRow li a:hover {text-decoration:none;color:#fff}
 .briefRow li a:hover:before,.briefRow li a:hover span+span {color:var(--stamp)}
 .briefRow li,.briefRow details,.checklist div {border-bottom:1px solid var(--rule)}
-.briefRow summary,.briefRow li a {font:18px/1.4 Arial,sans-serif;color:#eee}
+.briefRow summary,.briefRow li a {font:18px/1.4 Arial,var(--cjk),sans-serif;color:#eee}
 .briefRow summary {padding:15px 0}
 .briefRow details:first-child summary {padding-top:0}
 .briefRow summary::marker {color:#aaa;font-size:.7em}

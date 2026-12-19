@@ -12,13 +12,13 @@
 .statement {position:relative;background:#090909}
 .pin {position:relative;display:grid;place-items:center;min-height:70svh;text-align:center;overflow:hidden;padding:32px var(--pad)}
 .pin canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.pin h2,.pin p {position:relative;text-wrap:balance;font:600 clamp(38px,7vw,114px)/.95 Pixelify,monospace;letter-spacing:-.05em}
+.pin h2,.pin p {position:relative;text-wrap:balance;font:600 clamp(38px,7vw,114px)/.95 Pixelify,var(--cjk),monospace;letter-spacing:-.05em}
 .pin em,.pin strong,.pin h2 span,.walletTitle h2 span,.project h3 span,.typeSign span {color:var(--stamp);font-style:normal}
 .pin p {max-width:31ch;font-size:clamp(22px,3vw,54px);line-height:1.1;margin:24px 0}
 .page .overview {display:grid;grid-template-columns:1fr 1fr;padding:0;min-height:0;align-items:stretch}
 .walletTitle,.balance {padding:clamp(28px,5vw,84px) var(--pad);min-width:0}
 .walletTitle {width:100%;background-image:var(--dots);display:grid;gap:14px;align-content:center}
-.walletTitle h2,.chapter h2,.page .project h3 {font:600 clamp(44px,6vw,104px)/.95 Pixelify,monospace;text-transform:uppercase;letter-spacing:-.055em}
+.walletTitle h2,.chapter h2,.page .project h3 {font:600 clamp(44px,6vw,104px)/.95 Pixelify,var(--cjk),monospace;text-transform:uppercase;letter-spacing:-.055em}
 .walletTitle>span,.walletTitle a,.chapter a,.page .panel .head:before,.endSheet>a:last-child {font:12px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:#bcbcbc}
 .walletTitle a:hover,.chapter a:hover,.endSheet a:hover {color:var(--stamp)}
 .balance {border-left:1px solid var(--rule);justify-content:center;align-items:start;text-align:left}
@@ -57,11 +57,11 @@
 .page .briefRow li a {padding-block:24px}
 .page .briefRow li:first-child a {padding-top:0}
 .page .briefRow li small {letter-spacing:normal;margin-top:8px}
-.page .briefRow li a:before {font:500 24px Pixelify,monospace;color:var(--stamp)}
+.page .briefRow li a:before {font:500 24px Pixelify,var(--cjk),monospace;color:var(--stamp)}
 .page .briefRow li:last-child,.page .briefRow details:last-child {border-bottom:0}
 .page .checklist dt {font-family:var(--mono)}
 .endSheet {border-top:1px solid var(--rule);overflow:hidden}
-.typeSign {display:block;text-align:center;font:600 min(11vw,178px)/1 Pixelify,monospace;letter-spacing:-.075em;padding:4vw 0;background-image:var(--dots)}
+.typeSign {display:block;text-align:center;font:600 min(11vw,178px)/1 Pixelify,var(--cjk),monospace;letter-spacing:-.075em;padding:4vw 0;background-image:var(--dots)}
 .endSheet>div {display:grid;grid-template-columns:2fr 1fr 1fr;border-block:1px solid var(--rule)}
 .endSheet>div>* {margin:0;padding:var(--pad)}
 .endSheet>div>div {display:grid;gap:10px;border-left:1px solid var(--rule);font:13px var(--mono)}
@@ -111,3 +111,10 @@
  }
 }
 @media(prefers-reduced-motion:reduce) {.boot,.pin canvas {display:none}}
+
+/* Chinese sets wider and taller than Latin: drop the negative tracking and open the leading. */
+html:lang(zh-Hans) :is(h1,h2,h3,.pitch p,.pin p,.typeSign,.digits,.brand) {letter-spacing:0}
+html:lang(zh-Hans) .pitch h1 {line-height:1.1}
+html:lang(zh-Hans) .pitch p {line-height:1.5}
+html:lang(zh-Hans) :is(.pin h2,.pin p,.walletTitle h2,.chapter h2,.page .project h3,.page .project h2) {line-height:1.12}
+html:lang(zh-Hans) .typeSign,html:lang(zh-Hans) .brand {letter-spacing:-.05em}

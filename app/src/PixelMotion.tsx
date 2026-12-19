@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "./i18n.tsx";
 
 const prefersQuiet = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -61,8 +62,8 @@ export function PixelIntro() {
   if (!active) return null;
   return <div className="boot">
     <canvas ref={surface} aria-hidden="true"/>
-    <div role="status">Opening ledger <span aria-hidden="true" ref={counter}/></div>
-    <button onClick={()=>setActive(false)}>Skip intro ↗</button>
+    <div role="status">{t("Opening ledger")} <span aria-hidden="true" ref={counter}/></div>
+    <button onClick={()=>setActive(false)}>{t("Skip intro ↗")}</button>
   </div>;
 }
 
@@ -102,11 +103,11 @@ export function Statement({paused}:{paused:boolean}) {
     schedule();
     return ()=>{bounds.disconnect();cancelAnimationFrame(frame);window.removeEventListener("scroll",schedule)};
   },[paused]);
-  return <section className="statement" ref={scene} aria-label="Payment design">
+  return <section className="statement" ref={scene} aria-label={t("Payment design")}>
     <div className="pin">
       <canvas aria-hidden="true"/>
-      <h2>One payment<span>.</span><br/><em>Four outputs.</em></h2>
-      <p>One account receives the money. Three receive encrypted zeros. <strong>Compare all four in the ledger.</strong></p>
+      <h2>{t("One payment")}<span>{t(".")}</span><br/><em>{t("Four outputs.")}</em></h2>
+      <p>{t("One account receives the money. Three receive encrypted zeros. ")}<strong>{t("Compare all four in the ledger.")}</strong></p>
     </div>
   </section>;
 }

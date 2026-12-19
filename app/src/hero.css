@@ -19,11 +19,15 @@
  min-height:0;
  border:1px solid var(--rule);
 }
-.page .brand {height:60px;padding:0 var(--pad);font:600 23px Pixelify,monospace;letter-spacing:-.05em}
+.page .brand {height:60px;padding:0 var(--pad);font:600 23px Pixelify,var(--cjk),monospace;letter-spacing:-.05em}
 .page .mast nav {align-items:stretch;display:flex;gap:0;height:100%}
 .page .mast nav a {flex:1 1 auto}
 .mast nav a {display:grid;place-items:center;white-space:nowrap;border-left:1px solid var(--rule);padding:0 6px;font:600 13px var(--mono)}
-.mast nav a:last-child {color:var(--stamp)}
+.mast nav a:last-of-type {color:var(--stamp)}
+.mast nav .lang {display:flex;align-items:center;gap:6px;flex:0 0 auto;padding:0 16px;background:none;border:0;border-left:1px solid var(--rule);border-radius:0;font:600 13px var(--mono);color:#8a8a8a;white-space:nowrap;cursor:pointer}
+.mast nav .lang:hover {background:#171717}
+.mast nav .lang span[aria-current=true] {color:#fff}
+.mast nav .lang i {font-style:normal;color:#555}
 .mast nav a:hover {background:#171717;text-decoration:none}
 .landing {
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1fr auto;
@@ -31,9 +35,9 @@
  background-image:url("data:image/svg+xml,%3Csvg width='16' height='16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='%23262626' d='M7 7h1.5v1.5H7z'/%3E%3C/svg%3E");
 }
 .pitch {padding:clamp(32px,5svh,78px) var(--pad) 32px}
-.pitch h1 {font:700 clamp(46px,6.45vw,103px)/.93 Pixelify,monospace;text-transform:uppercase;letter-spacing:-.047em;margin:0}
+.pitch h1 {font:700 clamp(46px,6.45vw,103px)/.93 Pixelify,var(--cjk),monospace;text-transform:uppercase;letter-spacing:-.047em;margin:0}
 .pitch h1 span,.prompt span {color:var(--stamp)}
-.pitch p {max-width:22em;font:400 clamp(18px,1.73vw,28px)/1.12 Arial,sans-serif;letter-spacing:-.035em;margin:26px 0 20px}
+.pitch p {max-width:22em;font:400 clamp(18px,1.73vw,28px)/1.12 Arial,var(--cjk),sans-serif;letter-spacing:-.035em;margin:26px 0 20px}
 .pitchLinks {display:flex;gap:10px}
 .pitchLinks a {background:var(--paper);font:600 13px var(--mono);padding:14px 22px;border:1px solid #444}
 .pitchLinks a:first-child {color:#fff;background:#b3261a;border-color:#b3261a}
@@ -69,7 +73,7 @@
  transform:translate(calc(var(--frame)*.25),calc(50px + var(--stage)*.5 - 50dvh));
 }
 .page :is(.notice,.grid,.project) {width:min(1120px,94%);margin-inline:auto}
-.page .project h2,.page .project h3,.page .grid h2 {font-family:Pixelify,monospace}
+.page .project h2,.page .project h3,.page .grid h2 {font-family:Pixelify,var(--cjk),monospace}
 .page .project h2 {text-transform:uppercase;font-weight:600;line-height:.96}
 .page .grid h2 {font-size:29px}
 .page .briefLine {border:1px solid #444;padding-inline:16px}
@@ -90,7 +94,8 @@
  .page .mast nav {display:flex;justify-content:space-evenly;border-top:1px solid var(--rule)}
  .page .mast nav a {font-size:clamp(10px,2.65vw,12px);padding:0 3px;min-height:44px;flex:auto}
  .page .mast nav a:first-child {border-left:0}
- .page .mast nav a:last-child {display:none}
+ .page .mast nav a:last-of-type {display:none}
+ .page .mast nav .lang {padding:0 10px;min-height:44px;font-size:clamp(10px,2.65vw,12px)}
  .landing {display:flex;flex-direction:column;min-height:0}
  .pitch {padding:24px var(--pad)}
  .pitch h1 {font-size:min(13.5vw,72px)}

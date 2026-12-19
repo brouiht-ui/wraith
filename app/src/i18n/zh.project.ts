@@ -1,0 +1,113 @@
+// Simplified Chinese for this part of the site. Keys are the English strings passed to t().
+const zh: Record<string, string> = {
+  // Decorative period after the large headings.
+  ".": "。",
+
+  // How it works
+  "Publish a receiving key": "发布收款密钥",
+  "Register the demo wallet to receive a welcome payment of 250 test dollars.": "注册演示钱包，即可收到一笔 250 测试美元的迎新付款。",
+  "Check your inbox": "查看已收款项",
+  "Compare the payment your browser found with the four entries in the public record.": "把浏览器找到的那笔付款，与公开记录中的 4 项记录逐一对照。",
+  "Convert test dollars": "转换测试美元",
+  "Choose an amount to wrap into confidential tUSD. This conversion is public.": "选择金额，转为私密 tUSD。这次转换本身是公开的。",
+  "Send a payment": "发送付款",
+  "Pick a contact and review the amount, operator access and BNB stipends before sending.": "选择联系人，核对金额、操作权限和 BNB 手续费备用金，然后发送。",
+  "Inspect the outputs": "查看输出",
+  "Find four entries in the same block. Return to Received to spend through the relayer.": "在同一区块中找出 4 项记录。然后返回“已收款”，通过中继方动用款项。",
+
+  // Agent wallets
+  "A sealed allowance": "密封的额度",
+  "Fund an agent with private dollars. The chain cannot read its balance or what it pays.": "以私密美元为代理注资。链上无法读取它的余额，也无法读取它付了多少。",
+  "A hidden daily limit": "隐藏的每日限额",
+  "The limit is checked on encrypted numbers. A payment over it sends zero instead of failing, so nobody can tell a limit was hit.": "限额是在加密数字上核对的。超出限额的付款不会失败，而是发送零，因此无人能看出限额已被触及。",
+  "The owner sees everything": "持有人一目了然",
+  "Read every payment your agent made, pause it at any time, and take the money back.": "查看代理的每一笔付款，随时暂停代理，并取回资金。",
+  "Agents pay agents": "代理向代理付款",
+  "An agent pays another for data or API calls. Each payment lands in a fresh account among three decoys.": "代理可以为数据或 API 调用向另一个代理付款。每笔付款都会进入一个全新账户，并混在 3 个诱饵之中。",
+  "Give your agent a budget nobody can see, and a limit it cannot break.": "给你的代理一笔无人看得见的预算，和一个它无法突破的限额。",
+  "The contract, SDK and agent tool server run on the local chain today. Create and watch one under Agents on this page. An agent’s signing address, the times it pays and its pause switch stay public.": "合约、SDK 和代理工具服务器目前在本地链上运行。你可以在本页的“代理”部分创建并观察一个代理。代理的签署地址、付款时间和暂停开关仍然公开。",
+
+  // Payment example
+  "Public": "公开",
+  "Recipient": "收款方",
+  "Sender": "付款方",
+  "The sending wallet, four fresh addresses, timing and equal BNB stipends remain visible.": "付款钱包、4 个全新地址、时间，以及金额相同的 BNB 手续费备用金，仍然公开可见。",
+  "Your device recognizes the account you control. You can check its balance. Other accounts stay covered.": "你的设备能认出由你控制的账户，你可以查看它的余额。其他账户仍被遮盖。",
+  "You chose the recipient and amount. The sender’s app shuffles one payment and three encrypted zeros.": "收款方和金额由你选定。付款方的应用会把 1 笔付款和 3 个加密的零打乱次序。",
+  "Illustrative payment": "付款示例",
+  "Payment 0041": "付款 0041",
+  "Example": "示例",
+  "View payment as": "查看付款的视角",
+  "Output": "输出",
+  "Destination": "收款对象",
+  "You": "你",
+  "Decoy": "诱饵",
+  "Unknown recipient": "收款方不明",
+  "Encrypted amount": "金额已加密",
+  "Illustration of the intended privacy model. The local test node can read all four amounts.": "此为预期隐私模型的示意。本地测试节点可以读取全部 4 个金额。",
+
+  // Intro
+  "BNB Privacy Hackathon": "BNB Privacy Hackathon",
+  "Zama / Confidential Onchain Finance": "Zama / Confidential Onchain Finance",
+  "Who sees\nwhat?": "谁看到\n什么？",
+  "Paying a contractor on a public chain can expose their rate. Reusing an address can link their clients. Wraith is a prototype for BNB Chain. It lets people and AI agents send encrypted amounts to fresh accounts.": "在公开的链上向外聘人员付款，可能暴露对方的收费水平。重复使用同一地址，可能让人把对方的各个客户关联起来。Wraith 是为 BNB 链设计的原型，让个人与 AI 代理把加密金额发送到全新账户。",
+  "Switch perspectives to see what each person knows about the same payment.": "切换视角，看看各方对同一笔付款分别知道什么。",
+  "Try the local demo ↓": "试用本地演示 ↓",
+
+  // Section headings
+  "Agent\nwallets": "代理\n钱包",
+  "How it\nworks": "运作\n方式",
+  "Privacy\n& code": "隐私\n与代码",
+  "Hackathon": "黑客松",
+
+  // Privacy & code
+  "What does Zama protect?": "Zama 保护什么？",
+  "Fully homomorphic encryption lets the ERC-7984 token contract update balances and process transfers while amounts stay encrypted. This also lets a zero-value decoy follow the same transfer path as a payment.": "全同态加密让 ERC-7984 代币合约在金额保持加密的情况下更新余额、处理转账。零值诱饵因此可以与真实付款走完全相同的转账路径。",
+  "In the intended deployment, holders can decrypt their balances and transfer participants can read their own transfer amounts. The app must still validate smart-account decryption with Zama on BSC testnet.": "在预期的部署中，持有人可以解密自己的余额，转账双方可以读取自己那笔转账的金额。本应用仍须在 BSC 测试网上与 Zama 验证智能账户的解密。",
+  "How does a one-time account work?": "一次性账户如何运作？",
+  "Our TypeScript SDK uses ML-KEM-768 to establish a shared secret. The recipient scans announcements locally, recovers a one-time key and signs with ML-DSA-65. A relayer submits the spend and collects its fee from the account’s BNB stipend.": "我们的 TypeScript SDK 使用 ML-KEM-768 建立共享密钥。收款方在本地扫描公告，还原一次性密钥，并以 ML-DSA-65 签署。中继方提交这笔支出，并从该账户的 BNB 手续费备用金中收取费用。",
+  "The local demo simulates BNB’s signature verifier. The custom key derivation is experimental and unaudited. We make no claim of end-to-end quantum security.": "本地演示模拟了 BNB 的签名验证器。自定义的密钥派生方法属实验性质，未经审计。我们不声称具备端到端的量子安全性。",
+  "How do agent wallets work?": "代理钱包如何运作？",
+  "An owner opens an allowance in the AgentAllowance contract, funds it with confidential tUSD and sets a daily limit. The balance, the limit and each amount are encrypted. The agent pays through the same four-output path as a wallet. If a payment would pass the limit or the balance, every output carries an encrypted zero.": "持有人在 AgentAllowance 合约中开立额度，以私密 tUSD 注资，并设定每日限额。余额、限额和每笔金额均已加密。代理付款的路径与钱包相同，同样分成 4 个输出。如果某笔付款会超出限额或余额，每个输出都只带有一个加密的零。",
+  "A small tool server gives an agent four tools: balance, pay, received and history. A blocked payment still costs the agent its network fee and stipends. The day is a fixed 24-hour window. Money an agent receives sits outside the owner’s limit.": "一个小型工具服务器为代理提供 4 项工具：余额、付款、已收款和记录。被拦截的付款，代理仍须支付网络手续费和手续费备用金。“每日”指固定的 24 小时时段。代理收到的款项不受持有人所设限额的约束。",
+  "What can still be linked?": "还有什么可能被关联？",
+  "Wrapping reveals the amount. Publishing a receiving key associates it with a wallet. Decoy owners may repeat, and subsequent spending can suggest which output held funds. Onward payments have one output. Moving funds to a known address can expose a link.": "转换会公开金额。发布收款密钥，会把密钥与钱包关联起来。诱饵的持有人可能重复出现，其后的支出也可能显示哪个输出持有资金。再次转出的付款只有 1 个输出。把资金转到已知地址，可能暴露关联。",
+  "What remains before mainnet?": "上主网前还有哪些工作？",
+  "Deploy and verify the Solidity contracts on BSC testnet, replace the local test wallet and encryption helpers, and test native signature verification and balance decryption. Review the relayer, key recovery and spending patterns, then independently audit the contracts and cryptography.": "在 BSC 测试网上部署并验证 Solidity 合约，替换本地测试钱包和加密辅助程序，并测试原生签名验证和余额解密。审查中继方、密钥恢复和支出模式，然后对合约和密码学部分进行独立审计。",
+  "Batch swaps have local contract tests against a simulated market. This demo focuses on payments.": "批量兑换已有针对模拟市场的本地合约测试。本演示以付款为主。",
+  "How can I reproduce the demo?": "如何重现这个演示？",
+  "Use Node 24 and Foundry. From the repository root, install the project dependencies, restore Solidity dependencies and build. Run the chain first, then start the app in another terminal. Use only disposable test keys.": "请使用 Node 24 和 Foundry。在代码库的根目录安装项目依赖，还原 Solidity 依赖，然后构建。先运行本地链，再在另一个终端启动应用。只可使用用完即弃的测试密钥。",
+  "Run the SDK, contract and end-to-end suites with the commands below.": "使用以下命令运行 SDK、合约和端到端测试。",
+
+  // Hackathon checklist
+  "Deadline": "截止时间",
+  "15 Jan 2027 · 23:59 UTC": "2027 年 1 月 15 日 · 23:59 UTC",
+  "HackQuest registration": "HackQuest 报名",
+  "Confirm on HackQuest ↗": "在 HackQuest 确认 ↗",
+  "Contract & frontend code": "合约与前端代码",
+  "GitHub repo ↗": "GitHub 代码库 ↗",
+  "Project documentation": "项目文档",
+  "Read technical notes ↑": "阅读技术说明 ↑",
+  "BSC testnet deployment": "BSC 测试网部署",
+  "Pending": "待完成",
+  "App website": "应用网站",
+  "X profile": "X 账号",
+  "Introductory X thread or article": "X 介绍帖文或文章",
+  "Drafted": "已拟稿",
+  "Three-minute pitch video": "3 分钟介绍视频",
+  "Before submission, provide links to the hosted app, published X introduction and video. Demonstrate a complete payment on BSC testnet.": "提交前，须提供已上线应用、已发布的 X 介绍和视频的链接，并在 BSC 测试网上演示一笔完整的付款。",
+
+  // Footer
+  "Private balances for people and AI agents on BNB Chain.\nLocal prototype · Test funds only.": "为个人与 AI 代理而设的 BNB 链私密余额。\n本地原型 · 仅限测试资金。",
+  "Product": "产品",
+  "Wallet": "钱包",
+  "Ledger": "账本",
+  "Agents": "代理",
+  "Project": "项目",
+  "Resources": "资源",
+  "Documentation": "文档",
+  "Walkthrough": "操作指引",
+  "Back to top ↑": "返回顶部 ↑",
+  "Follow @WraithBNB on X": "在 X 上关注 @WraithBNB",
+};
+export default zh;

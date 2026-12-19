@@ -11,6 +11,7 @@ import { scan, type Found } from "../../sdk/src/scanner.ts";
 import { buildSend, outputFor } from "../../sdk/src/send.ts";
 import { generateRecipient, type RecipientKeys } from "../../sdk/src/stealth.ts";
 import { erc20Abi, routerAbi, wrapperAbi } from "../../sdk/src/token.ts";
+import { t } from "./i18n.tsx";
 
 type Config = {
   network: string; chainId: number; rpcUrl: string; relayerUrl: string;
@@ -103,7 +104,7 @@ async function onRightNetwork(eth: Eth) {
   try {
     await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: id }] });
   } catch (e) {
-    if ((e as { code?: number }).code !== 4902) throw new Error(`Switch your wallet to ${cfg.network} to continue.`);
+    if ((e as { code?: number }).code !== 4902) throw new Error(t("Switch your wallet to {0} to continue.", cfg.network));
     await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: id, chainName: cfg.chainId === 56 ? "BNB Smart Chain" : "BNB Smart Chain Testnet", nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: [cfg.chainId === 56 ? "https://bsc-dataseed.bnbchain.org" : "https://data-seed-prebsc-1-s1.bnbchain.org:8545"], blockExplorerUrls: explorer ? [explorer] : [] }] });
   }
 }
@@ -118,9 +119,9 @@ function watch(eth: Eth) {
 /** Ask the browser wallet for an account and move it to the right network. */
 export async function connect() {
   const eth = injected();
-  if (!eth) throw new Error("No browser wallet found. Install MetaMask, or open this page inside a wallet app.");
+  if (!eth) throw new Error(t("No browser wallet found. Install MetaMask, or open this page inside a wallet app."));
   const accounts = (await eth.request({ method: "eth_requestAccounts" })) as string[];
-  if (!accounts[0]) throw new Error("The wallet did not share an account.");
+  if (!accounts[0]) throw new Error(t("The wallet did not share an account."));
   await onRightNetwork(eth);
   watch(eth);
   use(getAddress(accounts[0]), eth);
@@ -142,7 +143,7 @@ const onChain = async () => { const eth = !devAccount ? injected() : undefined; 
 export const OUTPUTS = 4;
 export const mined = async (hash: Hex) => {
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error("The transaction was mined but reverted.");
+  if (receipt.status !== "success") throw new Error(t("The transaction was mined but reverted."));
   return receipt;
 };
 
@@ -160,7 +161,7 @@ const zama = () => (fhe ??= createTestnetFhe({
 const NO_KEY = "Encrypted amounts are not switched on here yet. The site is waiting for its Zama mainnet API key.";
 const zamaError = (e: unknown): never => {
   const text = e instanceof Error ? `${e.name} ${e.message}` : String(e);
-  if (/API Key|status: (401|403|404|503)|Failed to fetch FHE encryption key|JSON parsing failed/i.test(text)) throw new Error(NO_KEY);
+  if (/API Key|status: (401|403|404|503)|Failed to fetch FHE encryption key|JSON parsing failed/i.test(text)) throw new Error(t(NO_KEY));
   throw e;
 };
 export const encrypt = (x: { contract: Address; user: Address; values: bigint[] }) => (live ? zama().encrypt(x).catch(zamaError) : encryptAmounts(publicClient, x));
@@ -212,9 +213,9 @@ export async function directory(): Promise<Map<string, Uint8Array>> {
 
 export async function lookupMeta(owner: Address, dir: Map<string, Uint8Array>): Promise<Uint8Array> {
   const stored = await publicClient.readContract({ address: cfg.registry, abi: registryAbi, functionName: "metaHashOf", args: [owner] });
-  if (/^0x0+$/.test(stored)) throw new Error("That address has not published a receiving key yet.");
+  if (/^0x0+$/.test(stored)) throw new Error(t("That address has not published a receiving key yet."));
   const meta = dir.get(owner.toLowerCase());
-  if (!meta || keccak256(meta) !== stored) throw new Error("Could not find that address's receiving key in the chain history.");
+  if (!meta || keccak256(meta) !== stored) throw new Error(t("Could not find that address's receiving key in the chain history."));
   return meta;
 }
 
@@ -264,7 +265,7 @@ export async function sendPrivate(recipient: Address, amount: bigint, stipend: b
   const meta = await lookupMeta(recipient, dir);
   const others = [...dir].filter(([owner]) => owner !== recipient.toLowerCase()).map(([, m]) => m);
   // With nobody else registered the decoys go to the recipient too: the amounts stay hidden, the recipient is less so.
-  if (others.length === 0) { if (!live) throw new Error("There is nobody else registered to act as cover yet."); others.push(meta); }
+  if (others.length === 0) { if (!live) throw new Error(t("There is nobody else registered to act as cover yet.")); others.push(meta); }
   const decoys = Array.from({ length: OUTPUTS - 1 }, () => others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!);
 
   await onChain();
@@ -305,7 +306,7 @@ export async function loadInbox(me: RecipientKeys) {
  * wallet is not involved, so nothing on-chain ties this account to it.
  */
 export async function spend(p: Payment, target: { kind: "person" | "address"; address: Address }, amount: bigint) {
-  if (live) throw new Error("Spending from a one-time account is not open on this network yet.");
+  if (live) throw new Error(t("Spending from a one-time account is not open on this network yet."));
   const enc = await encrypt({ contract: cfg.privateUsd, user: p.account, values: [amount] });
   const transfer = getAbiItem({ abi: wrapperAbi, name: "confidentialTransfer", args: ["0x0000000000000000000000000000000000000000", "0x", "0x"] });
   const move = (to: Address): Call => ({ to: cfg.privateUsd, value: 0n, data: encodeFunctionData({ abi: [transfer], args: [to, enc.handles[0]!, enc.inputProof] }) });

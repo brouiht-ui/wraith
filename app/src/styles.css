@@ -1,10 +1,11 @@
 :root {
  color-scheme:dark;
  --paper:#080808; --ink:#f5f5f5; --soft:#aaa; --rule:#303030; --stamp:#ff5048;
- --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+ --cjk:"PingFang SC","Microsoft YaHei","Noto Sans SC";
+ --mono:"Cascadia Mono",Consolas,"Courier New",var(--cjk),monospace;
 }
 * {box-sizing:border-box;border-radius:0}
-body {margin:0;color:var(--ink);background:var(--paper);font:15px/1.5 "Helvetica Neue",Arial,sans-serif}
+body {margin:0;color:var(--ink);background:var(--paper);font:15px/1.5 "Helvetica Neue",Arial,var(--cjk),sans-serif}
 .page {isolation:isolate;width:min(1120px,90%);margin:auto;padding-bottom:72px}
 .mast,.brand,nav,.network,.actions,.head,.line,.row,.acts,.balanceToggle,.lede,.actions a {display:flex;align-items:center}
 .mast {justify-content:space-between;border-bottom:1px solid var(--rule);min-height:80px;gap:16px}
@@ -33,12 +34,12 @@ nav a:hover,summary:hover {color:white;text-decoration:underline;text-underline-
 .balanceToggle small {font:16px var(--mono);color:#ccc}
 .toggleLabel {font-size:13px;color:#bbb;text-decoration:underline;text-underline-offset:4px}
 .balanceToggle:hover .toggleLabel {color:white}
-.digits {font:500 clamp(40px,4.8vw,72px)/1 Arial,sans-serif;letter-spacing:-.06em;min-width:0;overflow-wrap:anywhere}
+.digits {font:500 clamp(40px,4.8vw,72px)/1 Arial,var(--cjk),sans-serif;letter-spacing:-.06em;min-width:0;overflow-wrap:anywhere}
 .lede {gap:17px;font-size:14px;color:#c8c8c8;justify-content:center;flex-wrap:wrap}
 .lede b {margin-left:5px;font:14px var(--mono);color:#eee}
 .lede span+span {border-left:1px solid #444;padding-left:17px}
 .actions {gap:12px;margin-top:30px}
-button,.actions a {cursor:pointer;background:transparent;color:inherit;padding:10px 18px;font:500 14px Arial,sans-serif;min-height:44px;border:1px solid #555}
+button,.actions a {cursor:pointer;background:transparent;color:inherit;padding:10px 18px;font:500 14px Arial,var(--cjk),sans-serif;min-height:44px;border:1px solid #555}
 .actions a {background:var(--paper);gap:14px;justify-content:center;min-width:142px}
 
 button:disabled {opacity:.55;cursor:not-allowed}
@@ -49,7 +50,7 @@ button.balanceToggle {padding:0;border:0;min-height:65px}
 button.primary {margin-top:14px}
 .motion {position:absolute;right:0;bottom:10px;display:grid;place-items:center;padding:0;width:44px;color:#999;border-color:transparent}
 .notice {border-block:1px solid var(--rule);padding:13px 0}
-.notice summary {color:#b4b4b4;font:14px/1.5 Arial,sans-serif}
+.notice summary {color:#b4b4b4;font:14px/1.5 Arial,var(--cjk),sans-serif}
 .notice summary::marker {color:var(--stamp)}
 .notice p {max-width:74ch;color:var(--soft)}
 .grid {display:grid;grid-template-columns:34% minmax(0,1fr);gap:5%;margin-top:38px}
@@ -57,15 +58,15 @@ button.primary {margin-top:14px}
 .panel {scroll-margin-top:24px;min-width:0}
 .panel:target .head {border-color:var(--stamp)}
 .head {justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:17px;padding-bottom:14px;border-bottom:1px solid var(--rule)}
-h2 {margin:0;font:500 24px/1.2 Arial,sans-serif;letter-spacing:-.045em}
+h2 {margin:0;font:500 24px/1.2 Arial,var(--cjk),sans-serif;letter-spacing:-.045em}
 .total,dt,label,th {font-size:13px}
 .facts {margin:0 0 16px;display:grid;gap:10px}
 .facts > div {display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:baseline}
 dd {margin:0;font:13px/1.5 var(--mono);overflow-wrap:anywhere}
-.facts small,.meta,.no,summary {font:13px/1.5 Arial,sans-serif;color:var(--soft)}
+.facts small,.meta,.no,summary {font:13px/1.5 Arial,var(--cjk),sans-serif;color:var(--soft)}
 .explain,.hint,.quiet,.foot,.status {color:var(--soft);font-size:14px;margin:10px 0 0;line-height:1.55}
 .quiet strong {color:#eee;font-weight:500}
-.foot {font:13px/1.6 Arial,sans-serif}
+.foot {font:13px/1.6 Arial,var(--cjk),sans-serif}
 label {display:block;margin:16px 0 6px}
 input,select {width:100%;padding:11px;background:#121212;color:#fff;border:1px solid #494949;font:16px var(--mono)}
 .picker {display:grid;gap:8px}
@@ -196,7 +197,7 @@ code {font:13px var(--mono);overflow-wrap:anywhere}
   @keyframes rule-in {from {transform:scaleX(.12)} to {transform:scaleX(1)}}
  }
 }
-.agentName {font:600 18px Arial,sans-serif;color:#f2f2f2}
+.agentName {font:600 18px Arial,var(--cjk),sans-serif;color:#f2f2f2}
 .agentLog {margin-top:22px}
 .agentLog .viewSwitch {margin:0 0 14px}
 .agent .review .review {margin-top:14px}
