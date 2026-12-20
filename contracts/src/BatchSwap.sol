@@ -20,6 +20,8 @@ import {ISwapVenue} from "./ISwapVenue.sol";
 /// - A batch hides a depositor only among the others. If everyone else in a batch colludes,
 ///   they can subtract their own amounts from the public sum.
 /// - One direction per batch. Opposite directions are not netted against each other.
+/// - Only the tokens named when this contract is deployed can be swapped. Every batch pays out
+///   of one shared balance, so a token this contract cannot vouch for must never be credited.
 contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -49,6 +51,10 @@ contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
     uint256 public batchCount;
     mapping(uint256 => Batch) public batches;
     mapping(uint256 => mapping(address => euint64)) public depositOf;
+    /// Tokens this contract trusts to report what really moved. Fixed at deployment.
+    mapping(address => bool) public supported;
+    /// The burnt sum each closed batch is waiting to have decrypted.
+    mapping(uint256 => euint64) private _burnt;
 
     event Opened(uint256 indexed id, address indexed tokenIn, address indexed tokenOut, uint48 closeTime, uint256 minPriceE18, uint32 minDepositors);
     event Deposited(uint256 indexed id, address indexed depositor);
@@ -62,9 +68,13 @@ contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
     error TooEarly();
     error WrongStatus();
     error NothingToClaim();
+    error UnsupportedToken();
 
-    constructor(ISwapVenue venue_) {
+    constructor(ISwapVenue venue_, ERC7984ERC20Wrapper[] memory tokens) {
         venue = venue_;
+        for (uint256 i; i < tokens.length; ++i) {
+            supported[address(tokens[i])] = true;
+        }
     }
 
     function open(
@@ -75,6 +85,7 @@ contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
         uint32 minDepositors
     ) external returns (uint256 id) {
         if (address(tokenIn) == address(tokenOut) || closeTime <= block.timestamp) revert BadParams();
+        if (!supported[address(tokenIn)] || !supported[address(tokenOut)]) revert UnsupportedToken();
         id = ++batchCount;
         Batch storage b = batches[id];
         b.tokenIn = tokenIn;
@@ -124,6 +135,7 @@ contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
         // Unwrapping burns the sum and asks the network to decrypt exactly that one number.
         FHE.allowTransient(b.total, address(b.tokenIn));
         b.unwrapId = b.tokenIn.unwrap(address(this), address(this), b.total);
+        _burnt[id] = b.tokenIn.unwrapAmount(b.unwrapId);
         b.status = Status.Unwrapping;
         emit Closed(id, b.unwrapId);
     }
@@ -136,9 +148,19 @@ contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
         IERC20 uIn = IERC20(b.tokenIn.underlying());
         IERC20 uOut = IERC20(b.tokenOut.underlying());
 
-        uint256 before = uIn.balanceOf(address(this));
-        b.tokenIn.finalizeUnwrap(b.unwrapId, clearTotal, decryptionProof);
-        uint256 got = uIn.balanceOf(address(this)) - before;
+        if (b.tokenIn.unwrapRequester(b.unwrapId) != address(0)) {
+            b.tokenIn.finalizeUnwrap(b.unwrapId, clearTotal, decryptionProof);
+        } else {
+            // Anyone may finalize the unwrap on the token itself, which sends the money here and
+            // leaves nothing to finalize. Check the proof against the burnt sum directly, so the
+            // batch still settles.
+            bytes32[] memory handles = new bytes32[](1);
+            handles[0] = euint64.unwrap(_burnt[id]);
+            FHE.checkSignatures(handles, abi.encode(clearTotal), decryptionProof);
+        }
+        // What the token paid out for the proven sum. Not measured from the balance, which
+        // other batches share.
+        uint256 got = uint256(clearTotal) * b.tokenIn.rate();
 
         if (got == 0) {
             b.status = Status.Settled;

@@ -36,7 +36,10 @@ contract BatchSwapTest is TestFhevm {
             usd.mint(address(amm), 100_000 * U);
         }
         aapl.mint(address(amm), 10_000 * U);
-        swap = new BatchSwap(amm);
+        ERC7984ERC20Wrapper[] memory tokens = new ERC7984ERC20Wrapper[](2);
+        tokens[0] = cUsd;
+        tokens[1] = cAapl;
+        swap = new BatchSwap(amm, tokens);
 
         alice = makeAccount("alice");
         bob = makeAccount("bob");
@@ -227,5 +230,47 @@ contract BatchSwapTest is TestFhevm {
         vm.prank(carol.addr);
         vm.expectRevert(BatchSwap.NothingToClaim.selector);
         swap.claim(id, carol.addr);
+    }
+
+    /// Anyone can finalize the unwrap on the token itself. The batch must still settle and pay.
+    function test_attack_directFinalizeOnTheToken_batchStillSettles() public {
+        uint256 id = _open(0, 2);
+        _deposit(alice, id, 1_000 * U);
+        _deposit(bob, id, 3_000 * U);
+        vm.warp(block.timestamp + 10 minutes);
+        swap.close(id);
+        bytes32 unwrapId = _unwrapId(id);
+        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(euint64.wrap(unwrapId));
+
+        vm.prank(carol.addr);
+        cUsd.finalizeUnwrap(unwrapId, clear, proof);
+        assertEq(usd.balanceOf(address(swap)), 4_000 * U, "the money arrived outside settle");
+
+        // A wrong sum is still refused once the token has nothing left to finalize.
+        vm.expectRevert();
+        swap.settle(id, clear + 1, proof);
+
+        swap.settle(id, clear, proof);
+        assertEq(uint8(_status(id)), uint8(BatchSwap.Status.Settled));
+        (uint64 totalIn, uint64 totalOut) = _totals(id);
+        assertEq(totalIn, 4_000 * U);
+        assertGt(totalOut, 0);
+
+        vm.prank(alice.addr);
+        swap.claim(id, alice.addr);
+        vm.prank(bob.addr);
+        swap.claim(id, bob.addr);
+        assertEq(_bal(cAapl, alice), totalOut / 4);
+        assertEq(_bal(cAapl, bob), (uint256(totalOut) * 3) / 4);
+    }
+
+    /// A token this contract was not deployed with cannot open a batch, in either position,
+    /// so nothing it reports is ever paid out of the shared balance.
+    function test_attack_unknownTokenCannotOpenABatch() public {
+        ConfidentialWrapper other = new ConfidentialWrapper(IERC20(address(usd)), "Other", "cOTHER");
+        vm.expectRevert(BatchSwap.UnsupportedToken.selector);
+        swap.open(other, cAapl, uint48(block.timestamp + 10 minutes), 0, 0);
+        vm.expectRevert(BatchSwap.UnsupportedToken.selector);
+        swap.open(cUsd, other, uint48(block.timestamp + 10 minutes), 0, 0);
     }
 }

@@ -57,7 +57,7 @@ POOL=$(deploy test/MockAmm.sol:MockAmm "${PLAIN[tUSD]}" "${PLAIN[tAAPL]}"); echo
 send "${PLAIN[tUSD]}" "mint(address,uint256)" "$POOL" 100000000000
 send "${PLAIN[tUSD]}" "mint(address,uint256)" "$POOL" 100000000000
 send "${PLAIN[tAAPL]}" "mint(address,uint256)" "$POOL" 1000000000
-SWAP=$(deploy src/BatchSwap.sol:BatchSwap "$POOL");                echo "BatchSwap             $SWAP"
+SWAP=$(deploy src/BatchSwap.sol:BatchSwap "$POOL" "[${WRAPPED[tUSD]},${WRAPPED[tAAPL]},${WRAPPED[tTSLA]},${WRAPPED[tNVDA]}]");                echo "BatchSwap             $SWAP"
 
 END_BAL=$(cast balance "$FROM" --rpc-url "$RPC_URL")
 CODE=$(python -I -c "import json; print(json.load(open('out/StealthAccount.sol/StealthAccount.json'))['bytecode']['object'])")

@@ -62,6 +62,8 @@ Deployed Dec 19, 2026 by `0xc2A6aFF6C3b6db529Ce1989E6cBf7152efE3f2Ad`. **Unaudit
 | Confidential Test Dollar (ctUSD) | [`0x067A804Cf8f84793146287c7328E1006833E812a`](https://bscscan.com/address/0x067A804Cf8f84793146287c7328E1006833E812a) |
 | Test pool (tUSD/tAAPL) | [`0xd70DF5052BE47113136c7b644F2B64D17CbD9Cde`](https://bscscan.com/address/0xd70DF5052BE47113136c7b644F2B64D17CbD9Cde) |
 
+The BatchSwap at this address is an earlier build. The source in this repo has since been fixed to accept only the tokens it is deployed with and to settle a batch whose unwrap was finalized on the token directly; the fixed build is not deployed yet. Do not use the deployed one with anything of value.
+
 The full list, including the three stand-in stocks, is in [app/src/deployment.mainnet.json](app/src/deployment.mainnet.json).
 
 What works there today, and what does not:
@@ -98,7 +100,7 @@ cd contracts && forge soldeer install && forge build && cd ..   # skip if alread
 npm run test:sdk         # 6 tests: lattice maths, key derivation, signatures, unlinkability
 npm run test:e2e         # 13 tests: scan, memos, relay, the encrypted path and agent allowances on a local chain
 npm test -w agent        # 6 tests: the agent wallet tool server
-npm run test:contracts   # 59 tests: accounts, send router with decoys, batch swap, agent allowance (39, with attack tests)
+npm run test:contracts   # 61 tests: accounts, send router with decoys, batch swap, agent allowance (39, with attack tests)
 ```
 
 Only `test:sdk` runs without the contract build. The end-to-end and agent tests read `contracts/out/`, and the contract tests need the dependencies.

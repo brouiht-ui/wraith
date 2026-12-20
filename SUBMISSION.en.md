@@ -26,7 +26,7 @@ Wraith's entry for the BNB Chain Privacy Hackathon on HackQuest, Zama track. The
 
 ## What is built
 
-- **Contracts** (`contracts/`, 59 tests): one-time accounts and their factory, the registry and announcer, the 4-output send router, the confidential token wrapper, batch swap, and `AgentAllowance` (39 of the tests; attack testing found and fixed two bugs, a reentrancy through the stipend call and a missing decrypt permission).
+- **Contracts** (`contracts/`, 61 tests): one-time accounts and their factory, the registry and announcer, the 4-output send router, the confidential token wrapper, batch swap, and `AgentAllowance` (39 of the tests; attack testing found and fixed two bugs, a reentrancy through the stipend call and a missing decrypt permission).
 - **SDK** (`sdk/`): post-quantum key derivation and signing, scanner, send builder, relayer client, agent allowance client (`sdk/src/agent.ts`).
 - **Web app** (`app/`): connects a browser wallet, mints tUSD (a stand-in token anyone can mint), makes it private, publishes a receiving key, sends as four outputs, shows an inbox, and has agent screens. `app/src/agents.ts` reads and writes the deployed `AgentAllowance` contract: create an agent wallet, fund it, set the daily limit, pause, withdraw, and make a test payment.
 - **Agent tool server** (`agent/`): an MCP server with four wallet tools. It runs against the local demo chain only.
