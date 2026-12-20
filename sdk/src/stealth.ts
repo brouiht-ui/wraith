@@ -75,6 +75,19 @@ export function deriveStealthPublicKey(metaAddress: Uint8Array, entropy?: Uint8A
 }
 
 /**
+ * The registry checks only the length of a receiving key. True when one can really be paid to,
+ * so a junk entry is never picked as a decoy, where it would make the whole payment fail.
+ */
+export function usableMetaAddress(metaAddress: Uint8Array): boolean {
+  try {
+    deriveStealthPublicKey(metaAddress);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Recipient: test an announcement. Returns the one-time key pair if it is ours, otherwise undefined.
  * `expectedPublicKeyHash`-style filtering is the caller's job; the view tag rejects 255/256 of foreign announcements.
  */

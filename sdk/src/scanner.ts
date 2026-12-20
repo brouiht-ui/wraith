@@ -24,6 +24,8 @@ export async function scan(
 ): Promise<ScanResult> {
   const out: ScanResult = { found: [], seen: 0, tagMatches: 0, spoofed: 0 };
   const chunk = p.chunk ?? 2000n;
+  // Anyone can publish an announcement again. One account is one payment, however often it is named.
+  const counted = new Set<string>();
   for (let from = p.fromBlock; from <= p.toBlock; from += chunk) {
     const to = from + chunk - 1n < p.toBlock ? from + chunk - 1n : p.toBlock;
     const logs = await client.getLogs({ address: p.announcer, event, fromBlock: from, toBlock: to });
@@ -42,6 +44,8 @@ export async function scan(
         out.spoofed++;
         continue;
       }
+      if (counted.has(stealthAccount.toLowerCase())) continue;
+      counted.add(stealthAccount.toLowerCase());
       const claimedAmount = memo && key.memoKey ? openMemo(hexToBytes(memo), key.memoKey) : undefined;
       out.found.push({ account: stealthAccount, key, claimedAmount, blockNumber: log.blockNumber!, txHash: log.transactionHash! });
     }

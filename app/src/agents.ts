@@ -2,13 +2,13 @@
 // AgentAllowance contract. The owner here is the main wallet. For agents created in this
 // browser the agent's own keys are kept in localStorage too, so the page can stand in for the
 // agent ("test payment") and hand its config to the tool server.
-import { createWalletClient, hexToBytes, http, parseEther, toHex, type Address, type Hex } from "viem";
+import { createWalletClient, hexToBytes, parseEther, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { registryAbi } from "../../sdk/src/account.ts";
 import { agentPay, allowanceActivity, createAllowance, fundAllowance, listAllowances, newNoteKey, readAllowance, setDailyLimit, setPaused, withdrawAllowance, type AllowancePayment, type AllowanceState } from "../../sdk/src/agent.ts";
-import { generateRecipient } from "../../sdk/src/stealth.ts";
+import { generateRecipient, usableMetaAddress } from "../../sdk/src/stealth.ts";
 import { t } from "./i18n.tsx";
-import { OUTPUTS, cfg, chain, directory, encrypt, live, lookupMeta, mined, publicClient, read, stipendPerOutput, walletAddress, walletClient, walletState } from "./lib.ts";
+import { OUTPUTS, cfg, chain, directory, encrypt, live, lookupMeta, mined, publicClient, read, rpc, stipendPerOutput, walletAddress, walletClient, walletState } from "./lib.ts";
 
 type Keys = { name: string; key: Hex; seedHex: Hex; noteKey: Hex };
 type Seeded = Keys & { id: string; address: Address; owner: string };
@@ -92,7 +92,7 @@ export async function createAgent(input: { name: string; funds: bigint; dailyLim
   return id;
 }
 
-const agentWallet = (key: Hex) => createWalletClient({ chain, transport: http(cfg.rpcUrl), account: privateKeyToAccount(key) });
+const agentWallet = (key: Hex) => createWalletClient({ chain, transport: rpc, account: privateKeyToAccount(key) });
 
 export const fundAgent = (id: bigint, amount: bigint) => fundAllowance(walletClient, publicClient, { allowance, token: cfg.privateUsd, encrypt, id, amount });
 export const changeLimit = (id: bigint, dailyLimit: bigint) => setDailyLimit(walletClient, publicClient, { allowance, encrypt, id, dailyLimit });
@@ -114,7 +114,7 @@ export async function payAsAgent(agent: Agent, to: { name: string; address: Addr
   if (!keys) throw new Error(t("This browser does not hold that agent's key."));
   const dir = await directory();
   const recipient = await lookupMeta(to.address, dir);
-  const others = [...dir].filter(([owner]) => owner !== to.address.toLowerCase()).map(([, m]) => m);
+  const others = [...dir].filter(([owner]) => owner !== to.address.toLowerCase()).map(([, m]) => m).filter(usableMetaAddress);
   if (others.length === 0) { if (!live) throw new Error(t("There is nobody else registered to act as cover yet.")); others.push(recipient); }
   const decoys = Array.from({ length: OUTPUTS - 1 }, () => others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!);
   const stipendEach = await stipendPerOutput();

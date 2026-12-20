@@ -151,6 +151,7 @@ publicClient.watchContractEvent({
       const owner = log.args.owner!.toLowerCase();
       if (welcomed.has(owner)) continue;
       welcomed.add(owner);
+      try {
       // 250 private dollars to the newcomer, hidden among three zero-value decoys.
       const send = await buildSend({
         encrypt, router, factory, accountCreationCode: creationCode, sender: mara.account.address,
@@ -158,6 +159,10 @@ publicClient.watchContractEvent({
         decoys: [contacts[1]!, contacts[2]!, contacts[1]!].map((c) => c.keys.metaAddress),
       });
       await mined(await wallet(mara.account).writeContract({ address: router, abi: routerAbi, functionName: "send", args: [privateUsd, send.outputs, send.inputProof, STIPEND], value: STIPEND * BigInt(send.outputs.length) }));
+      } catch (e) {
+        // A receiving key that cannot be paid to must not take the demo down.
+        console.error("welcome payment skipped:", e instanceof Error ? e.message : e);
+      }
     }
   },
 });

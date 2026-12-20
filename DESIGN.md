@@ -2,7 +2,7 @@
 
 [English](DESIGN.en.md)
 
-状态（2026-12-18）：核心密码学已完成原型并通过测试（`sdk/`，6/6 项测试）。合约、扫描器和应用尚未构建。
+状态（2026-12-20）：核心密码学已通过测试（`sdk/`，6/6 项测试）。下文所述的合约、扫描器、中继方和应用都已开发完成，合约已部署到 BNB Chain 主网；各部分在哪里可以运行，见 [README](README.md)。`0x71` 预编译合约在主网上尚未启用，所以用这些密钥在链上支出，目前只对着本地替代品运行过。
 
 ## 问题
 
@@ -27,17 +27,17 @@ BNB Chain 的 Hooke 硬分叉（BEP-736；BSC 测试网 2026-12-21 06:30 UTC，�
 
 正是把秘密值的取值范围减半，才让两者之和落在标准界限之内。据我们所知，这种组合是新的；在公开作出这一声明之前，最需要对照核查的相近工作是 Blockstream 的 DilithiumRKS（ePrint 2026/1628，HD 钱包）和 SPIRIT（CCS 2023，基于 Dilithium 和 Kyber 的隐身签名）。
 
-## 要构建的部分
+## 已构建的部分
 
 | 组成部分 | 作用 |
 |---|---|
-| `sdk/`（TypeScript） | 元地址生成、付款方派生、收款方扫描、签名。核心部分已完成。 |
-| `WraithRegistry` | 把账户映射到它的元地址（或元地址的哈希，字节数据放在 calldata 中）。 |
-| `WraithAnnouncer` | 发出 1,088 字节的 ML-KEM 密文、1 字节的视图标签（view tag）和隐身地址。结构仿照 ERC-5564。 |
-| `WraithAccount` + 工厂合约 | 反事实（counterfactual）的 CREATE2 智能账户，以 `keccak256(stealthPublicKey)` 为键。支出由 `0x71` 授权。实现 ERC-1271。任何地方都没有 ECDSA 持有人。 |
-| 中继方 | 代为提交第一笔支出，收款方因此永远不必从可被关联的钱包向隐身账户注资。费用从隐身账户的余额中支付。 |
-| 扫描器 | 监听公告，按视图标签过滤，在本地恢复密钥。 |
-| 演示应用 | 向一个元地址发送，看着它到账，再用后量子签名把它花掉。 |
+| `sdk/`（TypeScript） | 元地址生成、付款方派生、收款方扫描、签名。 |
+| `MetaRegistry` | 把账户映射到它的元地址的哈希，并在事件中发出完整的字节数据。 |
+| `Announcer` | 发出 1,088 字节的 ML-KEM 密文、1 字节的视图标签（view tag）和隐身地址。结构仿照 ERC-5564。 |
+| `StealthAccount` + 工厂合约 | 反事实（counterfactual）的 CREATE2 智能账户，以 `keccak256(stealthPublicKey)` 为键。支出由 `0x71` 授权。实现 ERC-1271。任何地方都没有 ECDSA 持有人。 |
+| 中继方 | 代为提交第一笔支出，收款方因此永远不必从可被关联的钱包向隐身账户注资。费用从付款方附带的一小笔 BNB 手续费备用金中支付。只随本地演示运行；没有托管。 |
+| 扫描器（`sdk/src/scanner.ts`） | 监听公告，按视图标签过滤，在本地恢复密钥。 |
+| Web 应用（`app/`） | 向一个元地址发送，看着它到账，再用后量子签名把它花掉。已在 [wraithbnb.com](https://wraithbnb.com) 的主网版本上线；在 `0x71` 启用之前，主网上的花钱步骤处于关闭状态。 |
 
 ## 与黑客松的契合
 
@@ -55,7 +55,7 @@ BNB Chain 的 Hooke 硬分叉（BEP-736；BSC 测试网 2026-12-21 06:30 UTC，�
 5. 密钥生成不是 FIPS 204 的密钥生成。验证则是。
 6. 仅支持单跳派生。
 7. gas 资金来源、时间和金额仍然可能把付款关联起来。中继方以及 Zama 和 Nym 的集成针对的就是这些问题；它们并不是靠密码学解决的。
-8. 未经审计；侧信道问题尚未处理。仅限测试网。
+8. 未经审计；侧信道问题尚未处理。只使用替代代币。
 
 ## 目前已验证的内容
 
@@ -63,11 +63,11 @@ BNB Chain 的 Hooke 硬分叉（BEP-736；BSC 测试网 2026-12-21 06:30 UTC，�
 - 付款方派生和收款方派生的一次性公钥在 25 次运行中全部一致，签名能在 `@noble/post-quantum` 的 ML-DSA-65 下通过验证（BNB 自己的演示用的就是这个库）。
 - 无关的收款方会被拒绝；同一收款方的多个一次性密钥之间没有表现出系数相关性。
 
-尚未验证：链上预编译合约（12 月 21 日才上线）、Zama 的 ERC-1271 路径，以及任何涉及 Nym SDK 的部分。
+尚未验证：链上预编译合约（12 月 21 日起在 BNB 测试网上提供，主网上尚未启用）、Zama 的 ERC-1271 路径，以及任何涉及 Nym SDK 的部分。
 
 ## 资料来源
 
-- BEP-736：https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md
+- BEP-736：https://github.com/bnb-chain/BEPs/blob/HEAD/BEPs/BEP-736.md
 - BNB 演示账户：https://github.com/bnb-chain/erc4337-pqc-wallet-demo
 - ERC-8441：https://eips.ethereum.org/EIPS/eip-8441
 - Ethereum 隐私面临的后量子威胁：https://ethresear.ch/t/post-quantum-threats-to-ethereum-privacy/24450

@@ -12,6 +12,7 @@
     "viem": "^2.21.0"
   },
   "devDependencies": {
+    "@netlify/blobs": "^11.1.15",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

@@ -10,7 +10,7 @@ import { registryAbi } from "../../sdk/src/account.ts";
 import { agentPay, allowanceActivity, readAllowance } from "../../sdk/src/agent.ts";
 import { encryptAmounts, hasLocalFhe, readLocal } from "../../sdk/src/fhe-local.ts";
 import { scan } from "../../sdk/src/scanner.ts";
-import { generateRecipient } from "../../sdk/src/stealth.ts";
+import { generateRecipient, usableMetaAddress } from "../../sdk/src/stealth.ts";
 import { wrapperAbi } from "../../sdk/src/token.ts";
 
 export type WalletConfig = {
@@ -208,7 +208,7 @@ async function payNow(args: { to: string; amount: string; purpose: string }, cfg
   const dir = await directory(ctx);
   const meta = dir.get(target.address.toLowerCase());
   if (!meta || keccak256(meta) !== stored) throw new Error(`Could not find ${target.label}'s receiving key in the chain history.`);
-  const others = [...dir].filter(([owner]) => owner !== target.address.toLowerCase()).map(([, m]) => m);
+  const others = [...dir].filter(([owner]) => owner !== target.address.toLowerCase()).map(([, m]) => m).filter((m) => usableMetaAddress(hexToBytes(m)));
   if (others.length === 0) throw new Error("Nobody else is registered to act as cover yet. Nothing was sent.");
   const decoys = Array.from({ length: DECOYS }, () => hexToBytes(others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!));
 

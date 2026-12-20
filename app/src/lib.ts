@@ -1,7 +1,7 @@
 // Everything the UI needs from the chain. Keys are derived and matched in the browser;
 // the only things sent out are ordinary transactions, log queries that look the same for
 // every user, and signed actions handed to the relayer.
-import { createPublicClient, createWalletClient, custom, encodeFunctionData, formatEther, formatUnits, getAbiItem, getAddress, hexToBytes, http, keccak256, parseAbi, toHex, defineChain, type Account, type Address, type Chain, type Hex, type PublicClient, type Transport, type WalletClient } from "viem";
+import { createPublicClient, createWalletClient, custom, encodeFunctionData, fallback, formatEther, formatUnits, getAbiItem, getAddress, hexToBytes, http, keccak256, parseAbi, toHex, defineChain, type Account, type Address, type Chain, type Hex, type PublicClient, type Transport, type WalletClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { announcerAbi, accountAbi, registryAbi, signExecute, type Call } from "../../sdk/src/account.ts";
 import { encryptAmounts, readLocal } from "../../sdk/src/fhe-local.ts";
@@ -9,7 +9,7 @@ import { createTestnetFhe, type TestnetFhe } from "../../sdk/src/fhe-testnet.ts"
 import { relay, suggestedFee } from "../../sdk/src/relay.ts";
 import { scan, type Found } from "../../sdk/src/scanner.ts";
 import { buildSend, outputFor } from "../../sdk/src/send.ts";
-import { generateRecipient, type RecipientKeys } from "../../sdk/src/stealth.ts";
+import { generateRecipient, usableMetaAddress, type RecipientKeys } from "../../sdk/src/stealth.ts";
 import { erc20Abi, routerAbi, wrapperAbi } from "../../sdk/src/token.ts";
 import { t } from "./i18n.tsx";
 
@@ -38,28 +38,74 @@ export const explorer = cfg.chainId === 56 ? "https://bscscan.com" : cfg.chainId
 
 export const chain = defineChain({ id: cfg.chainId, name: cfg.network, nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } }, ...(explorer ? { blockExplorers: { default: { name: "BscScan", url: explorer } } } : {}) });
 
+// One public node limits how many requests each visitor may send. Reads go to the next node
+// when one refuses.
+const NODES: Record<number, string[]> = { 56: ["https://bsc-dataseed.bnbchain.org", "https://bsc-rpc.publicnode.com"] };
+export const rpc: Transport = live && !env.VITE_RPC_URL
+  ? fallback([http(cfg.rpcUrl, { retryCount: 1 }), ...(NODES[cfg.chainId] ?? []).map((url) => http(url, { retryCount: 1 }))])
+  : http(cfg.rpcUrl);
+
+type RawLog = { address: string; topics: string[]; blockNumber: Hex };
+type LogFilter = { address?: string | string[]; topics?: (string | string[] | null)[]; fromBlock?: string; toBlock?: string; blockHash?: string };
+const INDEXED = [cfg.registry, cfg.announcer, cfg.allowance].filter(Boolean).map((a) => a!.toLowerCase());
+
 /**
- * Public nodes answer event queries only a few thousand blocks at a time. This splits a long
- * range into pieces, and remembers what it already fetched so each refresh only asks for new blocks.
+ * The site keeps the event history of its own contracts on its server (netlify/functions/logs.mts),
+ * so a visitor makes one request instead of scanning the chain. Answers a query from that copy,
+ * or returns undefined when the copy cannot be used and the chain has to be asked directly.
  */
-function pagedLogs(inner: Transport, span = 5000n, parallel = 6): Transport {
+let indexed: { at: number; logs: Promise<RawLog[]> } | undefined;
+async function fromIndex(f: LogFilter): Promise<RawLog[] | undefined> {
+  const wanted = (Array.isArray(f.address) ? f.address : f.address ? [f.address] : []).map((a) => a.toLowerCase());
+  if (!live || !wanted.length || !wanted.every((a) => INDEXED.includes(a)) || BigInt(f.fromBlock!) < BigInt(cfg.startBlock)) return undefined;
+  if (!indexed || Date.now() - indexed.at > 3000) {
+    indexed = { at: Date.now(), logs: fetch("/logs").then(async (r) => ((await r.json()) as { logs: RawLog[] }).logs) };
+  }
+  let logs: RawLog[];
+  try {
+    logs = await indexed.logs;
+    if (!Array.isArray(logs)) throw new Error("no index");
+  } catch {
+    indexed = undefined;
+    return undefined;
+  }
+  const from = BigInt(f.fromBlock!), to = f.toBlock?.startsWith("0x") ? BigInt(f.toBlock) : undefined;
+  return logs.filter((l) => {
+    const block = BigInt(l.blockNumber);
+    if (block < from || (to !== undefined && block > to) || !wanted.includes(l.address.toLowerCase())) return false;
+    return (f.topics ?? []).every((want, i) => want == null || (Array.isArray(want) ? want : [want]).some((w) => w.toLowerCase() === l.topics[i]?.toLowerCase()));
+  });
+}
+
+/**
+ * Public nodes answer event queries only a few thousand blocks at a time. Where the site's own
+ * copy of the history cannot answer, this splits a long range into pieces, and remembers what it
+ * already fetched so each refresh only asks for new blocks.
+ */
+function pagedLogs(inner: Transport, span = 5000n, parallel = 4): Transport {
   return (opts) => {
     const t = inner(opts);
     type Log = { blockNumber: Hex };
     const seen = new Map<string, Promise<{ next: bigint; logs: Log[] }>>();
     const request = (async (args: { method: string; params?: unknown[] }) => {
-      const f = args.params?.[0] as { address?: unknown; topics?: unknown; fromBlock?: string; toBlock?: string; blockHash?: string } | undefined;
+      const f = args.params?.[0] as LogFilter | undefined;
       if (args.method !== "eth_getLogs" || !f || f.blockHash || !f.fromBlock?.startsWith("0x")) return t.request(args as never);
-      const to = f.toBlock?.startsWith("0x") ? BigInt(f.toBlock) : BigInt((await t.request({ method: "eth_blockNumber" })) as Hex);
+      const answer = await fromIndex(f);
+      if (answer) return answer;
+      // Two blocks behind the tip, so a node that is slightly behind can still answer.
+      const to = f.toBlock?.startsWith("0x") ? BigInt(f.toBlock) : BigInt((await t.request({ method: "eth_blockNumber" })) as Hex) - 2n;
       const key = JSON.stringify([f.address, f.topics, f.fromBlock]);
       const before = seen.get(key) ?? Promise.resolve({ next: BigInt(f.fromBlock), logs: [] as Log[] });
       // The public endpoint spreads requests over nodes with different range limits (some as low as
-      // 500 blocks) and the odd one fails outright. Ask again, then halve the range, before giving up.
+      // 500 blocks) and the odd one fails outright. Wait and ask again, then halve the range, before giving up.
       const fetchRange = async (from: bigint, upTo: bigint, tries = 2): Promise<Log[]> => {
         try {
           return (await t.request({ method: "eth_getLogs", params: [{ ...f, fromBlock: toHex(from), toBlock: toHex(upTo) }] } as never)) as Log[];
         } catch (e) {
-          if (tries > 0) return fetchRange(from, upTo, tries - 1);
+          if (tries > 0) {
+            await new Promise((r) => setTimeout(r, 400 * (3 - tries)));
+            return fetchRange(from, upTo, tries - 1);
+          }
           if (upTo - from < 400n) throw e;
           const mid = from + (upTo - from) / 2n;
           return [...(await fetchRange(from, mid)), ...(await fetchRange(mid + 1n, upTo))];
@@ -81,7 +127,7 @@ function pagedLogs(inner: Transport, span = 5000n, parallel = 6): Transport {
     return { ...t, request };
   };
 }
-export const publicClient = createPublicClient({ chain, transport: live ? pagedLogs(http(cfg.rpcUrl, { retryCount: 0 })) : http(cfg.rpcUrl), cacheTime: 0, pollingInterval: live ? 3000 : 250 }) as PublicClient;
+export const publicClient = createPublicClient({ chain, transport: live ? pagedLogs(rpc) : rpc, cacheTime: 0, pollingInterval: live ? 3000 : 250 }) as PublicClient;
 
 // ---------------------------------------------------------------- wallet
 // Local demo chain: a throwaway key written by the demo script. Public network: the visitor's
@@ -94,7 +140,7 @@ const devKey = (env.VITE_DEV_KEY ?? (live ? undefined : cfg.devWalletKey)) as He
 const devAccount = devKey ? privateKeyToAccount(devKey) : undefined;
 
 export let walletAddress: Address = devAccount?.address ?? NOBODY;
-export let walletClient = createWalletClient({ chain, transport: http(cfg.rpcUrl), account: devAccount ?? NOBODY }) as WalletClient<Transport, Chain, Account>;
+export let walletClient = createWalletClient({ chain, transport: rpc, account: devAccount ?? NOBODY }) as WalletClient<Transport, Chain, Account>;
 
 export type WalletState = { address: Address; connected: boolean; unlocked: boolean };
 let state: WalletState = { address: walletAddress, connected: !!devAccount, unlocked: !live };
@@ -275,7 +321,7 @@ export async function stipendPerOutput(): Promise<bigint> {
 export async function sendPrivate(recipient: Address, amount: bigint, stipend: bigint) {
   const dir = await directory();
   const meta = await lookupMeta(recipient, dir);
-  const others = [...dir].filter(([owner]) => owner !== recipient.toLowerCase()).map(([, m]) => m);
+  const others = [...dir].filter(([owner]) => owner !== recipient.toLowerCase()).map(([, m]) => m).filter(usableMetaAddress);
   // With nobody else registered the decoys go to the recipient too: the amounts stay hidden, the recipient is less so.
   if (others.length === 0) { if (!live) throw new Error(t("There is nobody else registered to act as cover yet.")); others.push(meta); }
   const decoys = Array.from({ length: OUTPUTS - 1 }, () => others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!);

@@ -6,14 +6,15 @@ A private wallet an AI agent can use, as an MCP server.
 
 The owner funds an allowance on chain and sets a daily limit (see `contracts/src/AgentAllowance.sol`). The agent gets four tools: check the balance, pay someone, see what it has been paid, and list its own payments. Amounts, the limit and who was paid are hidden from outsiders. The owner sees every payment.
 
-> **Local demo only.** This runs against the local demo chain. Test money only. Read [Limits](#limits) before relying on anything here.
+> **Local demo only.** The Wraith contracts are deployed on BNB Chain mainnet and the website at [wraithbnb.com](https://wraithbnb.com) has agent screens, but this tool server runs against the local demo chain only. Test money only. Read [Limits](#limits) before relying on anything here.
 
 ## Run it
 
-Needs Node 24+ and the local demo chain from the repo root.
+Needs Node 24+, [Foundry](https://getfoundry.sh) and the local demo chain from the repo root.
 
 ```sh
 npm install
+cd contracts && forge soldeer install && forge build && cd ..   # once: fetch contract dependencies, compile to contracts/out
 npm run demo:chain                                        # terminal 1: local chain with two seeded agents
 node agent/scripts/make-config.ts "Research agent"        # writes agent/agent.local.json
 ```
@@ -74,7 +75,7 @@ Three things a model has to know, and the tool descriptions say them:
 - **The owner sees everything**: who, how much, and the purpose the agent wrote.
 - **Received money is separate.** It is not part of `balance` and `wallet_pay` cannot spend it.
 
-How a payment goes out: the recipient's receiving key is read from the registry and checked against the hash stored there. Three other registered users are picked at random as cover. One transaction pays four new one-time accounts; one holds the money and three hold an encrypted zero.
+How a payment goes out: the recipient's receiving key is read from the registry and checked against the hash stored there. Three decoy keys are drawn at random from the other registered users. The draw is with replacement, so with few users the same person can be picked more than once. One transaction pays four new one-time accounts; one holds the money and three hold an encrypted zero.
 
 Failures (unknown name, bad amount, wallet paused, no BNB for fees, chain unreachable) come back as tool errors with one plain sentence. Payments run one at a time.
 
@@ -84,11 +85,11 @@ Failures (unknown name, bad amount, wallet paused, no BNB for fees, chain unreac
 npm test -w agent
 ```
 
-Six tests. They start their own demo chain on ports 8593 and 8592, pay between the two seeded agents through the plain functions in `src/wallet.ts`, then drive the real server over stdio with the MCP SDK's client. They need `forge build` to have been run in `contracts/`.
+Six tests. They start their own demo chain on ports 8593 and 8592, pay between the two seeded agents through the plain functions in `src/wallet.ts`, then drive the real server over stdio with the MCP SDK's client. They need the contract build from [Run it](#run-it) (`forge soldeer install && forge build` in `contracts/`).
 
 ## Limits
 
-- **Local chain only for now.** The wallet builds and reads amounts with Zama's local stand-in (`sdk/src/fhe-local.ts`) and refuses to run on a chain without it. BNB testnet needs Zama's relayer SDK in its place. Not wired yet.
+- **Local chain only for now.** The wallet builds and reads amounts with Zama's local stand-in (`sdk/src/fhe-local.ts`) and refuses to run on a chain without it (`requireLocal` in `src/wallet.ts`). A public network needs Zama's relayer SDK in its place. The web app has that; this tool server does not yet.
 - **On the local chain, amounts are not private.** The stand-in stores them readable on the node. Anyone with the RPC URL can read every balance, limit and payment. This is by design for local development and it is why nothing here proves privacy against a node operator yet.
 - **The agent's signing address is public.** So is the fact that an allowance exists, who owns it, and whether it is paused.
 - **The limit hides the cap, not the activity.** Outsiders see that the agent paid, when, and which four one-time accounts were touched. They do not see how much, which of the four is real, or whether the payment was blocked.

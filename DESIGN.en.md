@@ -2,7 +2,7 @@
 
 # Wraith: post-quantum stealth accounts for BNB Chain
 
-Status 2026-12-18: core cryptography prototyped and tested (`sdk/`, 6/6 tests). Contracts, scanner and app not built.
+Status 2026-12-20: the core cryptography is tested (`sdk/`, 6/6 tests). The contracts, scanner, relayer and app described below are built, and the contracts are deployed on BNB Chain mainnet; the [README](README.en.md) says what runs where. The `0x71` precompile is not active on mainnet, so spending with these keys on chain has only been run against a local stand-in.
 
 ## The problem
 
@@ -27,17 +27,17 @@ The construction:
 
 Halving the secret range is what makes the sum land inside the standard bound. To our knowledge this combination is new; the closest work to check before claiming it publicly is Blockstream's DilithiumRKS (ePrint 2026/1628, HD wallets) and SPIRIT (CCS 2023, stealth signatures from Dilithium and Kyber).
 
-## What gets built
+## What is built
 
 | Piece | What it does |
 |---|---|
-| `sdk/` (TypeScript) | Meta-address generation, sender derivation, recipient scanning, signing. Core is done. |
-| `WraithRegistry` | Maps an account to its meta-address (or a hash of it, with the bytes in calldata). |
-| `WraithAnnouncer` | Emits the 1,088-byte ML-KEM ciphertext, a 1-byte view tag and the stealth address. ERC-5564-shaped. |
-| `WraithAccount` + factory | Counterfactual CREATE2 smart account keyed on `keccak256(stealthPublicKey)`. Spends are authorized by `0x71`. Implements ERC-1271. No ECDSA owner anywhere. |
-| Relayer | Submits the first spend so the recipient never funds the stealth account from a linked wallet. Paid from the stealth balance. |
-| Scanner | Watches announcements, filters by view tag, recovers keys locally. |
-| Demo app | Send to a meta-address, watch it arrive, spend it with a post-quantum signature. |
+| `sdk/` (TypeScript) | Meta-address generation, sender derivation, recipient scanning, signing. |
+| `MetaRegistry` | Maps an account to the hash of its meta-address and emits the full bytes in an event. |
+| `Announcer` | Emits the 1,088-byte ML-KEM ciphertext, a 1-byte view tag and the stealth address. ERC-5564-shaped. |
+| `StealthAccount` + factory | Counterfactual CREATE2 smart account keyed on `keccak256(stealthPublicKey)`. Spends are authorized by `0x71`. Implements ERC-1271. No ECDSA owner anywhere. |
+| Relayer | Submits the first spend so the recipient never funds the stealth account from a linked wallet. Paid from a small BNB stipend the sender attaches. Runs with the local demo only; none is hosted. |
+| Scanner (`sdk/src/scanner.ts`) | Watches announcements, filters by view tag, recovers keys locally. |
+| Web app (`app/`) | Send to a meta-address, watch it arrive, spend it with a post-quantum signature. Live at [wraithbnb.com](https://wraithbnb.com) on mainnet, where the spend step is off until `0x71` is active. |
 
 ## Hackathon fit
 
@@ -55,7 +55,7 @@ There is no general or post-quantum prize; every prize belongs to a sponsor trac
 5. Key generation is not FIPS 204 key generation. Verification is.
 6. Single-hop derivation only.
 7. Gas funding, timing and amounts can still link payments. The relayer and the Zama and Nym integrations address these; they are not solved by the cryptography.
-8. Unaudited; side channels unaddressed. Testnet only.
+8. Unaudited; side channels unaddressed. Stand-in tokens only.
 
 ## Verified so far
 
@@ -63,11 +63,11 @@ There is no general or post-quantum prize; every prize belongs to a sponsor trac
 - Sender-derived and recipient-derived one-time public keys match across 25 runs, and signatures verify under `@noble/post-quantum` ML-DSA-65 (the library BNB's own demo uses).
 - Foreign recipients are rejected; one-time keys of one recipient show no coefficient correlation.
 
-Not yet verified: the on-chain precompile (not live until Dec 21), the Zama ERC-1271 path, and anything involving the Nym SDK.
+Not yet verified: the on-chain precompile (on BNB testnet from Dec 21, not active on mainnet), the Zama ERC-1271 path, and anything involving the Nym SDK.
 
 ## Sources
 
-- BEP-736: https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md
+- BEP-736: https://github.com/bnb-chain/BEPs/blob/HEAD/BEPs/BEP-736.md
 - BNB demo account: https://github.com/bnb-chain/erc4337-pqc-wallet-demo
 - ERC-8441: https://eips.ethereum.org/EIPS/eip-8441
 - Post-quantum threats to Ethereum privacy: https://ethresear.ch/t/post-quantum-threats-to-ethereum-privacy/24450
