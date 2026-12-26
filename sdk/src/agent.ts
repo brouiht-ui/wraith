@@ -4,6 +4,7 @@
 // and every amount are encrypted on chain. A payment over the limit is not rejected: it goes
 // out carrying encrypted zeros, so only the owner and the agent can tell it was blocked.
 import { bytesToHex, hexToBytes, parseAbi, parseEventLogs, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
+import { fetchRange, type RangeOptions } from "./scanner.ts";
 import { buildSend, type Encrypt } from "./send.ts";
 import { wrapperAbi } from "./token.ts";
 
@@ -27,6 +28,7 @@ export const allowanceAbi = parseAbi([
   "error NotAgent()",
   "error IsPaused()",
   "error BadOutputCount(uint256 n)",
+  "error BadOutput(uint256 index)",
   "error WrongStipendTotal(uint256 sent, uint256 expected)",
   "error StipendFailed(uint256 index)",
   "error GasTopUpFailed()",
@@ -41,11 +43,33 @@ export type AllowanceState = { id: bigint; owner: Address; agent: Address; pause
 /** What the agent tells its owner about a payment. Encrypted off-chain; the chain carries only the sealed bytes. */
 export type PaymentNote = { to: string; purpose: string };
 
-export type AllowancePayment = { txHash: Hex; block: bigint; time: bigint; requested: bigint; sent: bigint; blocked: boolean; outputs: number; stipendEach: bigint; note?: PaymentNote };
+export type AllowancePayment = {
+  txHash: Hex; block: bigint; time: bigint; requested: bigint; sent: bigint; blocked: boolean; outputs: number; stipendEach: bigint; note?: PaymentNote;
+  /**
+   * Amounts this reader was not allowed to decrypt and that could not be worked out; they are
+   * 0 in the row and must not be shown as real. Absent when everything was read. An agent may
+   * read `sent` but not `requested`: a payment that went through has `requested` equal to
+   * `sent`, and only for a blocked one is `requested` listed here.
+   */
+  unreadable?: ("requested" | "sent")[];
+};
+
+/** Thrown by agentPay when asked to check first and the signing wallet cannot cover stipends plus gas. */
+export class NotEnoughBnbError extends Error {
+  have: bigint;
+  need: bigint;
+  constructor(have: bigint, need: bigint) {
+    super(`The paying wallet holds ${have} wei and this payment needs about ${need} wei for stipends and gas. Nothing was sent.`);
+    this.name = "NotEnoughBnbError";
+    this.have = have;
+    this.need = need;
+  }
+}
 
 const FOREVER = 2 ** 48 - 1;
 const MAX_OUTPUTS = 8;
 const NONCE_LEN = 12;
+const ROUGH_PAY_GAS = 2_000_000n; // only used to word an error when a node will not estimate
 const NOTE_BLOCK = 128; // notes are padded to a multiple of this, so their length says little
 
 // ------------------------------------------------------------------ notes
@@ -93,21 +117,53 @@ export async function readAllowance(client: PublicClient, a: { allowance: Addres
   return { id: a.id, owner, agent, paused, periodStart, balance: b, dailyLimit: l, spent: s };
 }
 
+/** The whole range in one request unless told otherwise; a node that refuses gets it in halves. */
+async function span(client: PublicClient, a: { fromBlock?: bigint; toBlock?: bigint } & RangeOptions) {
+  const fromBlock = a.fromBlock ?? 0n;
+  const toBlock = a.toBlock ?? (await client.getBlockNumber());
+  return { fromBlock, toBlock, chunk: a.chunk ?? (toBlock >= fromBlock ? toBlock - fromBlock + 1n : 1n), retries: a.retries, backoffMs: a.backoffMs };
+}
+
 /** Allowances by owner and/or agent, oldest first. Who owns what is public; the numbers are not. */
-export async function listAllowances(client: PublicClient, a: { allowance: Address; owner?: Address; agent?: Address; fromBlock?: bigint }): Promise<{ id: bigint; owner: Address; agent: Address }[]> {
-  const logs = await client.getContractEvents({ address: a.allowance, abi: allowanceAbi, eventName: "Created", args: { owner: a.owner, agent: a.agent }, fromBlock: a.fromBlock ?? 0n, strict: true });
+export async function listAllowances(client: PublicClient, a: { allowance: Address; owner?: Address; agent?: Address; fromBlock?: bigint; toBlock?: bigint } & RangeOptions): Promise<{ id: bigint; owner: Address; agent: Address }[]> {
+  const logs = await fetchRange((fromBlock, toBlock) => client.getContractEvents({ address: a.allowance, abi: allowanceAbi, eventName: "Created", args: { owner: a.owner, agent: a.agent }, fromBlock, toBlock, strict: true }), await span(client, a));
   return logs.map((l) => ({ id: l.args.id, owner: l.args.owner, agent: l.args.agent }));
 }
 
-/** Every payment the agent made or tried, newest first. `read` must be allowed to decrypt for the owner. */
-export async function allowanceActivity(client: PublicClient, a: { allowance: Address; id: bigint; read: Read; noteKey?: Hex; fromBlock?: bigint }): Promise<AllowancePayment[]> {
-  const logs = await client.getContractEvents({ address: a.allowance, abi: allowanceAbi, eventName: "Paid", args: { id: a.id }, fromBlock: a.fromBlock ?? 0n, strict: true });
-  const times = new Map<bigint, bigint>();
-  await Promise.all([...new Set(logs.map((l) => l.blockNumber))].map(async (n) => times.set(n, (await client.getBlock({ blockNumber: n })).timestamp)));
+/**
+ * Every payment the agent made or tried, newest first.
+ *
+ * The owner may decrypt both amounts; the agent only `sent`. A handle this reader may not
+ * decrypt does not fail the whole list: the row comes back with what could be read, and
+ * `unreadable` names the rest.
+ *
+ * @param a.times    block number -> timestamp, kept by the caller between calls so a block's
+ *                   time is only ever asked for once. Filled in as blocks are looked up.
+ * @param a.toBlock  last block to read; with `fromBlock` this lets a caller ask only for what is new
+ */
+export async function allowanceActivity(
+  client: PublicClient,
+  a: { allowance: Address; id: bigint; read: Read; noteKey?: Hex; fromBlock?: bigint; toBlock?: bigint; times?: Map<bigint, bigint> } & RangeOptions,
+): Promise<AllowancePayment[]> {
+  const logs = await fetchRange((fromBlock, toBlock) => client.getContractEvents({ address: a.allowance, abi: allowanceAbi, eventName: "Paid", args: { id: a.id }, fromBlock, toBlock, strict: true }), await span(client, a));
+  const times = a.times ?? new Map<bigint, bigint>();
+  const missing = [...new Set(logs.map((l) => l.blockNumber))].filter((n) => !times.has(n));
+  await Promise.all(missing.map(async (n) => times.set(n, (await client.getBlock({ blockNumber: n })).timestamp)));
   const newestFirst = [...logs].sort((x, y) => (x.blockNumber === y.blockNumber ? y.logIndex - x.logIndex : x.blockNumber < y.blockNumber ? 1 : -1));
+  const tryRead = (handle: Hex) => a.read(handle).then((v): bigint | undefined => v, () => undefined);
   return Promise.all(newestFirst.map(async (l) => {
-    const [requested, sent, note] = await Promise.all([a.read(l.args.requested), a.read(l.args.sent), a.noteKey ? openNote(a.noteKey, l.args.note) : undefined]);
-    return { txHash: l.transactionHash, block: l.blockNumber, time: times.get(l.blockNumber)!, requested, sent, blocked: sent < requested, outputs: Number(l.args.outputs), stipendEach: l.args.stipendEach, note };
+    const [asked, moved, note] = await Promise.all([tryRead(l.args.requested), tryRead(l.args.sent), a.noteKey ? openNote(a.noteKey, l.args.note) : undefined]);
+    const unreadable: ("requested" | "sent")[] = [];
+    if (moved === undefined) unreadable.push("sent");
+    // The contract sends either exactly what was asked for or zero, so a payment that moved
+    // money tells its own request. Only a blocked one leaves it unknown.
+    const requested = asked ?? (moved !== undefined && moved > 0n ? moved : undefined);
+    if (requested === undefined) unreadable.push("requested");
+    // With the request unknown, "moved nothing" is the best sign there is that it was blocked.
+    const blocked = moved === undefined ? false : requested === undefined ? moved === 0n : moved < requested;
+    const row: AllowancePayment = { txHash: l.transactionHash, block: l.blockNumber, time: times.get(l.blockNumber)!, requested: requested ?? 0n, sent: moved ?? 0n, blocked, outputs: Number(l.args.outputs), stipendEach: l.args.stipendEach, note };
+    if (unreadable.length) row.unreadable = unreadable;
+    return row;
   }));
 }
 
@@ -186,12 +242,15 @@ export async function withdrawAllowance(wallet: WalletClient, client: PublicClie
  * @param a.recipient  the payee's published receiving key
  * @param a.decoys     receiving keys of other users; each gets a zero-value one-time account
  * @param a.note       sealed with `noteKey` for the owner; both or neither
+ * @param a.checkFunds when true, the payment is first run without sending and the wallet's BNB
+ *                     is compared with stipends plus gas; too little throws NotEnoughBnbError
+ *                     instead of a transaction that fails after being paid for
  */
 export async function agentPay(
   wallet: WalletClient, client: PublicClient,
   a: {
     allowance: Address; id: bigint; encrypt: Encrypt; read: Read; factory: Address; accountCreationCode: Hex;
-    recipient: Uint8Array; amount: bigint; decoys: Uint8Array[]; stipendEach: bigint; noteKey?: Hex; note?: PaymentNote;
+    recipient: Uint8Array; amount: bigint; decoys: Uint8Array[]; stipendEach: bigint; noteKey?: Hex; note?: PaymentNote; checkFunds?: boolean;
   },
 ): Promise<{ txHash: Hex; requested: bigint; sent: bigint; blocked: boolean; realAccount: Address }> {
   const account = signer(wallet);
@@ -199,10 +258,31 @@ export async function agentPay(
   if (a.note && !a.noteKey) throw new Error("A note needs the note key to seal it.");
   const send = await buildSend({ encrypt: a.encrypt, router: a.allowance, factory: a.factory, accountCreationCode: a.accountCreationCode, sender: account.address, recipient: a.recipient, amount: a.amount, decoys: a.decoys });
   const note = a.note && a.noteKey ? await sealNote(a.noteKey, a.note) : "0x";
-  const txHash = await wallet.writeContract({
+  const call = {
     account, chain: wallet.chain, address: a.allowance, abi: allowanceAbi, functionName: "pay",
     args: [a.id, send.outputs, send.inputProof, a.stipendEach, note], value: a.stipendEach * BigInt(send.outputs.length),
-  });
+  } as const;
+  let gas: bigint | undefined;
+  if (a.checkFunds) {
+    const have = await client.getBalance({ address: account.address });
+    // A node will not even estimate a call whose value the sender cannot cover.
+    if (have < call.value) throw new NotEnoughBnbError(have, call.value);
+    const gasPrice = await client.getGasPrice();
+    let estimate: bigint;
+    try {
+      estimate = await client.estimateContractGas(call);
+    } catch (e) {
+      // With the value covered but little or nothing left over, a node cannot fit any gas
+      // under the balance and says so in its own words. The size of the shortfall is then a guess.
+      const text = `${(e as Error)?.message ?? ""} ${(e as { details?: string })?.details ?? ""}`;
+      if (/gas required exceeds allowance|insufficient funds|exceeds the balance/i.test(text)) throw new NotEnoughBnbError(have, call.value + gasPrice * ROUGH_PAY_GAS);
+      throw e;
+    }
+    gas = (estimate * 120n) / 100n;
+    const need = call.value + gas * gasPrice;
+    if (have < need) throw new NotEnoughBnbError(have, need);
+  }
+  const txHash = await wallet.writeContract({ ...call, gas });
   const receipt = await mined(client, txHash, "The payment");
   const paid = parseEventLogs({ abi: allowanceAbi, eventName: "Paid", logs: receipt.logs }).find((l) => l.address.toLowerCase() === a.allowance.toLowerCase());
   if (!paid) throw new Error("The payment left no record.");

@@ -70,6 +70,7 @@ contract AgentAllowance is ZamaMultiChainConfig {
     error StipendFailed(uint256 index);
     error GasTopUpFailed();
     error ZeroAgent();
+    error BadOutput(uint256 index);
 
     constructor(IERC7984 token_, Announcer announcer_) {
         token = token_;
@@ -163,6 +164,13 @@ contract AgentAllowance is ZamaMultiChainConfig {
         uint256 n = outputs.length;
         if (n == 0 || n > MAX_OUTPUTS) revert BadOutputCount(n);
         if (msg.value != stipendEach * n) revert WrongStipendTotal(msg.value, stipendEach * n);
+        // An output that names this contract would take the amount off the allowance while the
+        // tokens stay in the shared pool, where no allowance owns them and nobody can take them
+        // out. The zero address is refused here too, rather than deep inside the token.
+        for (uint256 i; i < n; ++i) {
+            address to = outputs[i].stealthAccount;
+            if (to == address(this) || to == address(0)) revert BadOutput(i);
+        }
 
         if (block.timestamp >= uint256(a.periodStart) + PERIOD) {
             a.periodStart = uint64(block.timestamp);

@@ -947,10 +947,10 @@ contract AgentAllowanceTest is TestFhevm {
         assertEq(_held(r1), 0);
         assertEq(_bal(id, owner), 300 * U);
 
-        // paying the contract's own address with a stipend also reverts (it cannot receive BNB)
+        // paying the contract's own address is refused outright, with or without a stipend
         (outs, proof) = _outs(_a(address(allow)), _u(10 * U), agent.addr);
         vm.prank(agent.addr);
-        vm.expectRevert(abi.encodeWithSelector(AgentAllowance.StipendFailed.selector, 0));
+        vm.expectRevert(abi.encodeWithSelector(AgentAllowance.BadOutput.selector, 0));
         allow.pay{value: STIPEND}(id, outs, proof, STIPEND, "");
     }
 
@@ -1190,5 +1190,42 @@ contract AgentAllowanceTest is TestFhevm {
         assertEq(_held(r2), 0);
         assertEq(_spent(id, owner), 0);
         assertEq(_bal(id, owner), 1000 * U);
+    }
+
+    /// An output that names the allowance contract would lower the allowance while the tokens
+    /// never leave the shared pool, where nobody owns them. It is refused, and so is the zero
+    /// address, before anything is booked.
+    function test_pay_rejectsTheContractItselfAndZeroAsOutputs() public {
+        uint256 id = _create(owner, agent.addr, 300 * U, 100 * U, 0);
+
+        (AgentAllowance.Output[] memory outs, bytes memory proof) =
+            _outs(_a(r1.addr, address(allow), r2.addr), _u(10 * U, 20 * U, 0), agent.addr);
+        vm.prank(agent.addr);
+        vm.expectRevert(abi.encodeWithSelector(AgentAllowance.BadOutput.selector, 1));
+        allow.pay(id, outs, proof, 0, "note");
+
+        (outs, proof) = _outs(_a(address(0), r1.addr), _u(10 * U, 0), agent.addr);
+        vm.prank(agent.addr);
+        vm.expectRevert(abi.encodeWithSelector(AgentAllowance.BadOutput.selector, 0));
+        allow.pay(id, outs, proof, 0, "note");
+
+        // A stipend does not change the answer, and the BNB stays with the agent.
+        (outs, proof) = _outs(_a(address(allow)), _u(10 * U), agent.addr);
+        uint256 bnbBefore = agent.addr.balance;
+        vm.prank(agent.addr);
+        vm.expectRevert(abi.encodeWithSelector(AgentAllowance.BadOutput.selector, 0));
+        allow.pay{value: STIPEND}(id, outs, proof, STIPEND, "note");
+        assertEq(agent.addr.balance, bnbBefore);
+        assertEq(address(allow).balance, 0);
+
+        assertEq(_bal(id, owner), 300 * U, "allowance untouched");
+        assertEq(_spent(id, owner), 0, "nothing counted as spent");
+        assertEq(_pool(), 300 * U, "the pool still matches what the allowances own");
+
+        // The same agent can still pay a real account afterwards.
+        _pay1(id, agent, r1.addr, 10 * U);
+        assertEq(_held(r1), 10 * U);
+        assertEq(_pool(), 290 * U);
+        assertEq(_bal(id, owner), 290 * U);
     }
 }

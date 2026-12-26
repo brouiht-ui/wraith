@@ -7,7 +7,7 @@
 // payment looks like any other from outside, and that the SDK reads all of it back correctly.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,7 +57,12 @@ before(async () => {
   cfg = JSON.parse(readFileSync(out, "utf8"));
   [research, priceFeed] = [cfg.agents.find((a) => a.name === "Research agent")!, cfg.agents.find((a) => a.name === "Price feed agent")!];
 });
-after(() => { demo?.kill(); });
+after(() => {
+  if (!demo?.pid) return;
+  // The demo stops its chain when asked politely, which Windows cannot do: take the pair down together.
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(demo.pid), "/T", "/F"], { stdio: "ignore" });
+  else demo.kill();
+});
 
 test("the demo seeds two agents owned by Mara", async () => {
   const mara = cfg.contacts.find((c) => c.name === "Mara")!.address;

@@ -9,13 +9,43 @@ export type Encrypt = (args: { contract: Address; user: Address; values: bigint[
 
 export type RouterOutput = { stealthAccount: Address; viewTag: Hex; ciphertext: Hex; memo: Hex; amount: Hex };
 
+/** A whole number from 0 up to but not including `n`, every one equally likely. */
+function randomBelow(n: number): number {
+  // Taking a random 32-bit number modulo n favours the low results slightly. Throwing away
+  // the few draws that fall in the uneven top end removes that.
+  const fair = Math.floor(0x1_0000_0000 / n) * n;
+  const word = new Uint32Array(1);
+  do crypto.getRandomValues(word); while (word[0]! >= fair);
+  return word[0]! % n;
+}
+
 function shuffle<T>(items: T[]): T[] {
   const a = [...items];
   for (let i = a.length - 1; i > 0; i--) {
-    const j = crypto.getRandomValues(new Uint32Array(1))[0]! % (i + 1);
+    const j = randomBelow(i + 1);
     [a[i], a[j]] = [a[j]!, a[i]!];
   }
   return a;
+}
+
+/**
+ * Choose `count` receiving keys to act as cover. Different people are used for as long as
+ * there are enough of them, each equally likely: the same key twice in one payment makes the
+ * crowd it hides in smaller than it looks. `others` should already leave out the payee and
+ * the payer. `lastResort` (for example the payer's own key) is only drawn from when `others`
+ * runs out, and only when both run out is anyone used twice.
+ */
+export function pickDecoys<T extends string | Uint8Array>(others: T[], count: number, lastResort: T[] = []): T[] {
+  const id = (x: T) => (typeof x === "string" ? x.toLowerCase() : toHex(x));
+  const distinct = (items: T[], seen: Set<string>) => items.filter((x) => !seen.has(id(x)) && !!seen.add(id(x)));
+  const seen = new Set<string>();
+  const first = shuffle(distinct(others, seen));
+  const second = shuffle(distinct(lastResort, seen));
+  const picked = [...first, ...second].slice(0, count);
+  if (picked.length === 0) return picked;
+  const pool = [...picked];
+  while (picked.length < count) picked.push(pool[randomBelow(pool.length)]!);
+  return picked;
 }
 
 /** One output for `meta` (a published receiving key) carrying `amount` in the memo. */

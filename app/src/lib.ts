@@ -22,10 +22,30 @@ type Config = {
 
 // Which deployment this build talks to: VITE_NETWORK=mainnet | testnet | local (default).
 const env = import.meta.env as Record<string, string | undefined>;
-// Loaded on demand, so a mainnet build never carries the local demo's file.
-const files = import.meta.glob("./deployment.*.json", { import: "default" }) as Record<string, () => Promise<Partial<Config>>>;
-const picked = await files[`./deployment.${env.VITE_NETWORK ?? "local"}.json`]?.();
+// The local demo's file holds throwaway private keys, so it must not travel with the public site.
+// `import.meta.env.VITE_NETWORK` is replaced by its value when the site is built, which leaves a
+// condition the bundler can decide: a mainnet build keeps only the first branch and its one file.
+const picked: Partial<Config> | undefined = import.meta.env.VITE_NETWORK === "mainnet"
+  ? ((await import("./deployment.mainnet.json")).default as unknown as Partial<Config>)
+  : await (import.meta.glob(["./deployment.*.json", "!./deployment.mainnet.json"], { import: "default" }) as Record<string, () => Promise<Partial<Config>>>)[`./deployment.${env.VITE_NETWORK ?? "local"}.json`]?.();
 if (!picked) throw new Error(`No deployment file for network "${env.VITE_NETWORK ?? "local"}".`);
+
+/**
+ * An error whose text is ours. It keeps the English key and its values, so the screen can put it
+ * in the reader's language when it is shown, also after the language is switched.
+ */
+export class Told extends Error {
+  readonly key: string;
+  readonly vars: (string | number)[];
+  constructor(key: string, vars: (string | number)[] = []) {
+    super(t(key, ...vars));
+    this.name = "Told";
+    this.key = key;
+    this.vars = vars;
+  }
+}
+export const told = (key: string, ...vars: (string | number)[]) => new Told(key, vars);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** True on a public network: a real wallet signs, and amounts are encrypted by Zama's network. */
 export const live = picked.chainId !== 31337;
 const PUBLIC_RPC: Record<number, string> = { 56: "https://bsc.api.pocket.network", 97: "https://bsc-testnet-rpc.publicnode.com" };
@@ -142,67 +162,174 @@ const devAccount = devKey ? privateKeyToAccount(devKey) : undefined;
 export let walletAddress: Address = devAccount?.address ?? NOBODY;
 export let walletClient = createWalletClient({ chain, transport: rpc, account: devAccount ?? NOBODY }) as WalletClient<Transport, Chain, Account>;
 
-export type WalletState = { address: Address; connected: boolean; unlocked: boolean };
-let state: WalletState = { address: walletAddress, connected: !!devAccount, unlocked: !live };
+/** `chainOk` is false while the connected wallet sits on another network: reads still work, sending does not. */
+export type WalletState = { address: Address; connected: boolean; unlocked: boolean; chainOk: boolean };
+let state: WalletState = { address: walletAddress, connected: !!devAccount, unlocked: !live, chainOk: true };
 const listeners = new Set<() => void>();
 export const walletState = () => state;
 export const onWallet = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 const setState = (next: Partial<WalletState>) => { state = { ...state, ...next }; listeners.forEach((fn) => fn()); };
 
+// A browser can hold several wallets, and they fight over `window.ethereum`. Each one also
+// announces itself (EIP-6963), which lets the visitor pick. `window.ethereum` stays the fallback
+// for wallets that do not announce.
+export type WalletOption = { id: string; name: string };
+type Announced = { info: { uuid: string; name: string; rdns?: string }; provider: Eth };
+const announced = new Map<string, Announced>();
+let options: WalletOption[] = [];
+const optionListeners = new Set<() => void>();
+/** The wallets this browser announced. Empty when there is only an unannounced `window.ethereum`, or none. */
+export const wallets = () => options;
+export const onWallets = (fn: () => void) => { optionListeners.add(fn); return () => { optionListeners.delete(fn); }; };
+if (typeof window !== "undefined" && live && !devAccount) {
+  window.addEventListener("eip6963:announceProvider", (e) => {
+    const d = (e as CustomEvent<Announced>).detail;
+    if (!d?.info?.uuid || !d.info.name || typeof d.provider?.request !== "function") return;
+    // A wallet announces again every time it is asked; keep one entry per wallet.
+    const id = d.info.rdns || d.info.uuid;
+    announced.set(id, d);
+    options = [...announced].map(([key, a]) => ({ id: key, name: a.info.name }));
+    optionListeners.forEach((fn) => fn());
+  });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+}
+// Which wallet was picked last, so a return visit reconnects to the same one.
+const WALLET_KEY = "wraith.wallet";
+const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const store = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode: lasts for this visit */ } };
+const provider = (id?: string): Eth | undefined => {
+  const named = id ? announced.get(id)?.provider : undefined;
+  if (named) return named;
+  return announced.size === 1 ? [...announced.values()][0]!.provider : injected() ?? [...announced.values()][0]?.provider;
+};
+
+/** The wallet in use. Events from any other wallet in the browser are ignored. */
+let active: Eth | undefined;
+
 function use(address: Address | undefined, eth: Eth) {
+  // Some wallets repeat the event for the account already in use; do not throw away its read permit.
+  if (active === eth && address && state.connected && address === state.address) return;
+  active = eth;
   fhe = undefined;
   walletAddress = address ?? NOBODY;
   if (address) walletClient = createWalletClient({ chain, transport: custom(eth), account: address }) as WalletClient<Transport, Chain, Account>;
-  setState({ address: walletAddress, connected: !!address, unlocked: false });
+  setState({ address: walletAddress, connected: !!address, unlocked: false, ...(address ? {} : { chainOk: true }) });
 }
 
+// Wallets do not agree on how to report an error: the code may sit on the error, inside
+// `data.originalError` (MetaMask mobile, some WalletConnect bridges) or on its cause.
+const codesOf = (e: unknown) => {
+  const x = e as { code?: unknown; data?: { originalError?: { code?: unknown } }; cause?: { code?: unknown } } | undefined;
+  return [x?.code, x?.data?.originalError?.code, x?.cause?.code];
+};
+const textOf = (e: unknown) => {
+  const x = e as { message?: unknown; data?: { originalError?: { message?: unknown } } } | undefined;
+  return `${x?.message ?? ""} ${x?.data?.originalError?.message ?? ""}`;
+};
+const declined = (e: unknown) => codesOf(e).includes(4001) || /user rejected|user denied|user cancel|rejected the request/i.test(textOf(e));
+const unknownChain = (e: unknown) => codesOf(e).includes(4902) || /unrecognized chain|unknown chain|not been added|wallet_addEthereumChain|chain .*not (found|supported|configured)/i.test(textOf(e));
+
+const chainIdOf = async (eth: Eth) => Number((await eth.request({ method: "eth_chainId" })) as string);
 async function onRightNetwork(eth: Eth) {
-  const id = toHex(cfg.chainId);
-  if (((await eth.request({ method: "eth_chainId" })) as string).toLowerCase() === id) return;
   try {
-    await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: id }] });
+    await moveToNetwork(eth);
+    if (eth === active && !state.chainOk) setState({ chainOk: true });
   } catch (e) {
-    if ((e as { code?: number }).code !== 4902) throw new Error(t("Switch your wallet to {0} to continue.", cfg.network));
-    await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: id, chainName: cfg.chainId === 56 ? "BNB Smart Chain" : "BNB Smart Chain Testnet", nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: [cfg.chainId === 56 ? "https://bsc-dataseed.bnbchain.org" : "https://data-seed-prebsc-1-s1.bnbchain.org:8545"], blockExplorerUrls: explorer ? [explorer] : [] }] });
+    // Only when the wallet really is elsewhere: a failed question about its network proves nothing.
+    if (eth === active && e instanceof Told && state.chainOk) setState({ chainOk: false });
+    throw e;
+  }
+}
+async function moveToNetwork(eth: Eth) {
+  const id = toHex(cfg.chainId);
+  if ((await chainIdOf(eth)) !== cfg.chainId) {
+    try {
+      await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: id }] });
+    } catch (e) {
+      // Said no: stop. Does not know the network: offer to add it. Anything else is a wallet that
+      // failed without saying why, and for those adding the network is still the step that works.
+      if (declined(e) && !unknownChain(e)) throw told("Switch your wallet to {0} to continue.", cfg.network);
+      try {
+        await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId: id, chainName: cfg.chainId === 56 ? "BNB Smart Chain" : "BNB Smart Chain Testnet", nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: [cfg.chainId === 56 ? "https://bsc-dataseed.bnbchain.org" : "https://data-seed-prebsc-1-s1.bnbchain.org:8545"], blockExplorerUrls: explorer ? [explorer] : [] }] });
+      } catch {
+        throw told("Switch your wallet to {0} to continue.", cfg.network);
+      }
+    }
+    // Some wallets add a network without moving to it, and some answer before they have moved.
+    let now = await chainIdOf(eth);
+    for (let i = 0; i < 4 && now !== cfg.chainId; i++) { await sleep(250); now = await chainIdOf(eth); }
+    if (now !== cfg.chainId) throw told("Switch your wallet to {0} to continue.", cfg.network);
   }
 }
 
-let watching = false;
+const watched = new Set<Eth>();
 function watch(eth: Eth) {
-  if (watching) return;
-  watching = true;
-  eth.on?.("accountsChanged", ((accounts: string[]) => use(accounts[0] ? getAddress(accounts[0]) : undefined, eth)) as never);
+  if (watched.has(eth)) return;
+  watched.add(eth);
+  eth.on?.("accountsChanged", ((accounts: string[]) => { if (eth === active) use(accounts[0] ? getAddress(accounts[0]) : undefined, eth); }) as never);
+  // The wallet can be moved to another network at any time, from its own window.
+  eth.on?.("chainChanged", ((id: string) => { if (eth === active && state.connected) setState({ chainOk: Number(id) === cfg.chainId }); }) as never);
 }
 
-/** Ask the browser wallet for an account and move it to the right network. */
-export async function connect() {
-  const eth = injected();
-  if (!eth) throw new Error(t("No browser wallet found. Install MetaMask, or open this page inside a wallet app."));
+/**
+ * Ask a browser wallet for an account and move it to the right network. `id` picks one of
+ * `wallets()`; left out, it is the only announced wallet or whatever sits at `window.ethereum`.
+ */
+export async function connect(id?: string) {
+  if (devAccount) return;
+  const eth = provider(id);
+  if (!eth) throw told("No browser wallet found. Install MetaMask, or open this page inside a wallet app.");
   const accounts = (await eth.request({ method: "eth_requestAccounts" })) as string[];
-  if (!accounts[0]) throw new Error(t("The wallet did not share an account."));
-  await onRightNetwork(eth);
+  if (!accounts[0]) throw told("The wallet did not share an account.");
+  if (id) store(WALLET_KEY, id);
   watch(eth);
+  // Connected first: balances are read from public nodes whatever network the wallet is on. If the
+  // switch is refused the page says so and offers it again, instead of looking as if nothing happened.
   use(getAddress(accounts[0]), eth);
+  await onRightNetwork(eth);
 }
 
 /** Pick up a wallet that already approved this site, without a prompt. */
 export async function reconnect() {
-  const eth = live && !devAccount ? injected() : undefined;
+  if (!live || devAccount) return;
+  const eth = provider(stored(WALLET_KEY) ?? undefined);
   if (!eth) return;
   try {
     const accounts = (await eth.request({ method: "eth_accounts" })) as string[];
-    if (accounts[0]) { watch(eth); use(getAddress(accounts[0]), eth); }
+    if (!accounts[0]) return;
+    watch(eth);
+    use(getAddress(accounts[0]), eth);
+    setState({ chainOk: (await chainIdOf(eth)) === cfg.chainId });
   } catch { /* stay disconnected */ }
 }
-/** Before a transaction: the wallet may have wandered to another network since connecting. */
-const onChain = async () => { const eth = !devAccount ? injected() : undefined; if (live && eth) await onRightNetwork(eth); };
+/** Before a transaction: the wallet may have wandered to another network since connecting. Asks it to come back. */
+export const ensureNetwork = async () => { if (live && !devAccount && active) await onRightNetwork(active); };
+const onChain = ensureNetwork;
 
 /** Outputs per send: one real, the rest zero-value decoys. */
 export const OUTPUTS = 4;
+/**
+ * Wait for a transaction and fail only if it really failed. A public node that drops one request
+ * is not the transaction failing, so those are asked again until the time is up. Telling someone
+ * "failed" about a transaction that then goes through leaves them half way (an approval made and
+ * nothing converted) or sending twice.
+ */
 export const mined = async (hash: Hex) => {
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error(t("The transaction was mined but reverted."));
-  return receipt;
+  const patience = live ? 180_000 : 60_000;
+  const deadline = Date.now() + patience;
+  for (;;) {
+    try {
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: Math.max(deadline - Date.now(), 1000) });
+      if (receipt.status !== "success") throw told("The transaction was mined but reverted.");
+      return receipt;
+    } catch (e) {
+      if (e instanceof Told) throw e;
+      if (Date.now() >= deadline || (e as Error).name === "WaitForTransactionReceiptTimeoutError") {
+        throw told("This transaction is not confirmed after {0} minutes. It may still go through: check your wallet's activity before trying again.", Math.round(patience / 60_000));
+      }
+      await sleep(live ? 1500 : 250);
+    }
+  }
 };
 
 // The one place amounts are encrypted and read. On the local chain it is Zama's stand-in. On a
@@ -219,7 +346,7 @@ const zama = () => (fhe ??= createTestnetFhe({
 const NO_KEY = "Encrypted amounts are not switched on here yet. The site is waiting for its Zama mainnet API key.";
 const zamaError = (e: unknown): never => {
   const text = e instanceof Error ? `${e.name} ${e.message}` : String(e);
-  if (/API Key|status: (401|403|404|503)|Failed to fetch FHE encryption key|JSON parsing failed/i.test(text)) throw new Error(t(NO_KEY));
+  if (/API Key|status: (401|403|404|503)|Failed to fetch FHE encryption key|JSON parsing failed/i.test(text)) throw told(NO_KEY);
   throw e;
 };
 export const encrypt = (x: { contract: Address; user: Address; values: bigint[] }) => (live ? zama().encrypt(x).catch(zamaError) : encryptAmounts(publicClient, x));
@@ -228,35 +355,83 @@ export const read = (handle: Hex) => (live ? zama().read(handle).catch(zamaError
 /** Sign the permit that lets this wallet read its own amounts. One wallet prompt; lasts a day or until the page reloads. */
 export async function unlock() {
   if (!live || state.unlocked) return;
+  const who = walletAddress;
   await zama().permit().catch(zamaError);
-  setState({ unlocked: true });
+  // The permit belongs to the account that signed it. If the wallet moved on meanwhile, it unlocks nothing.
+  if (who === walletAddress) setState({ unlocked: true });
 }
 const balanceHandle = (account: Address) => publicClient.readContract({ address: cfg.privateUsd, abi: wrapperAbi, functionName: "confidentialBalanceOf", args: [account] });
 const privateBalanceOf = async (account: Address) => read(await balanceHandle(account));
+const isZero = (handle: Hex) => /^0x0+$/.test(handle);
 
 // ---------------------------------------------------------------- identity
 
+// One receiving key per wallet. A key shared by two wallets would be published under both
+// addresses, and anyone reading the registry could then tell the two wallets have one owner.
+//
+// Earlier versions kept a single seed for the whole browser under "wraith.seed.v1". That seed is
+// left where it is and still opens for every wallet that already published it (the registry on
+// chain says which), so payments made to it stay reachable. A wallet that never published it gets
+// a seed of its own under "wraith.seed.v2.<address>"; nothing could have been paid to that wallet
+// through the old seed, because senders find a key only through the registry.
 const SEED_KEY = "wraith.seed.v1";
-/** The private seed never leaves this browser. Losing it loses access to every payment. */
-export function loadIdentity(): RecipientKeys {
-  let hex = localStorage.getItem(SEED_KEY) as Hex | null;
-  if (!hex) {
-    hex = toHex(crypto.getRandomValues(new Uint8Array(32)));
-    localStorage.setItem(SEED_KEY, hex);
+const LEGACY_OWNERS = "wraith.seed.v1.owners";
+const seedKeyFor = (owner: Address) => `wraith.seed.v2.${owner.toLowerCase()}`;
+const legacyOwners = (): string[] => { try { return JSON.parse(stored(LEGACY_OWNERS) ?? "[]") as string[]; } catch { return []; } };
+const derived = new Map<string, RecipientKeys>();
+const keysFrom = (seed: Hex) => { let k = derived.get(seed); if (!k) derived.set(seed, (k = generateRecipient(hexToBytes(seed)))); return k; };
+/** The key each wallet was last given here, so a key is never published from another wallet by mistake. */
+const identities = new Map<string, RecipientKeys>();
+
+const seedOf = (owner: Address): Hex | undefined => {
+  const own = stored(seedKeyFor(owner)) as Hex | null;
+  if (own) return own;
+  return legacyOwners().includes(owner.toLowerCase()) ? (stored(SEED_KEY) as Hex | null) ?? undefined : undefined;
+};
+
+/**
+ * The receiving key of one wallet. The private seed never leaves this browser, and losing it loses
+ * access to every payment. Reads the registry once per wallet when an older shared seed is
+ * present, so it can fail while the chain is unreachable: call it again.
+ */
+export async function loadIdentity(owner: Address = walletAddress): Promise<RecipientKeys> {
+  let seed = seedOf(owner);
+  const legacy = stored(SEED_KEY) as Hex | null;
+  if (!seed && legacy) {
+    const published = await publicClient.readContract({ address: cfg.registry, abi: registryAbi, functionName: "metaHashOf", args: [owner] });
+    if (published === keccak256(keysFrom(legacy).metaAddress)) {
+      store(LEGACY_OWNERS, JSON.stringify([...new Set([...legacyOwners(), owner.toLowerCase()])]));
+      seed = legacy;
+    }
   }
-  return generateRecipient(hexToBytes(hex));
+  if (!seed) {
+    seed = toHex(crypto.getRandomValues(new Uint8Array(32)));
+    // A key that cannot be kept must not be handed out: the next visit would make a different one
+    // and whatever was paid to this one would be out of reach.
+    try { localStorage.setItem(seedKeyFor(owner), seed); } catch { throw told("This browser is not letting the page store your receiving key. Leave private browsing, or allow site data, and reload."); }
+  }
+  const keys = keysFrom(seed);
+  identities.set(owner.toLowerCase(), keys);
+  return keys;
 }
-export const exportSeed = () => localStorage.getItem(SEED_KEY) ?? "";
+export const exportSeed = (owner: Address = walletAddress) => seedOf(owner) ?? "";
 export const fingerprint = (meta: Uint8Array) => keccak256(meta).slice(2, 14).match(/.{4}/g)!.join(" ");
 
 // ---------------------------------------------------------------- registry
 
+/** "this": the key in this browser is the published one. "other": the wallet published a different key, from another browser or an earlier seed. */
+export type KeyStatus = "none" | "this" | "other";
+export async function keyStatus(me: RecipientKeys, owner: Address = walletAddress): Promise<KeyStatus> {
+  const published = await publicClient.readContract({ address: cfg.registry, abi: registryAbi, functionName: "metaHashOf", args: [owner] });
+  return isZero(published) ? "none" : published === keccak256(me.metaAddress) ? "this" : "other";
+}
 export async function isRegistered(me: RecipientKeys) {
-  const stored = await publicClient.readContract({ address: cfg.registry, abi: registryAbi, functionName: "metaHashOf", args: [walletAddress] });
-  return stored === keccak256(me.metaAddress);
+  return (await keyStatus(me)) === "this";
 }
 
 export async function register(me: RecipientKeys) {
+  // The key shown may belong to the account the wallet has just left. Publishing it from this one would link the two.
+  if (identities.get(walletAddress.toLowerCase()) !== me) throw told("Your wallet changed account. Wait for this account's receiving key to appear, then publish.");
   await onChain();
   await mined(await walletClient.writeContract({ address: cfg.registry, abi: registryAbi, functionName: "register", args: [toHex(me.metaAddress)] }));
 }
@@ -271,24 +446,28 @@ export async function directory(): Promise<Map<string, Uint8Array>> {
 
 export async function lookupMeta(owner: Address, dir: Map<string, Uint8Array>): Promise<Uint8Array> {
   const stored = await publicClient.readContract({ address: cfg.registry, abi: registryAbi, functionName: "metaHashOf", args: [owner] });
-  if (/^0x0+$/.test(stored)) throw new Error(t("That address has not published a receiving key yet."));
+  if (isZero(stored)) throw told("That address has not published a receiving key yet.");
   const meta = dir.get(owner.toLowerCase());
-  if (!meta || keccak256(meta) !== stored) throw new Error(t("Could not find that address's receiving key in the chain history."));
+  if (!meta || keccak256(meta) !== stored) throw told("Could not find that address's receiving key in the chain history.");
   return meta;
 }
 
 // ---------------------------------------------------------------- your money
 
-/** `privateUsd` is undefined until the wallet has signed the permit to read it (see unlock). */
-export type Money = { gas: bigint; publicUsd: bigint; privateUsd?: bigint };
+/**
+ * `privateUsd` is undefined until the wallet has signed the permit to read it (see unlock), and
+ * also when it signed but the amount could not be read: `privateProblem` then says why.
+ */
+export type Money = { gas: bigint; publicUsd: bigint; privateUsd?: bigint; privateProblem?: unknown };
 
-export async function loadMoney(): Promise<Money> {
+export async function loadMoney(owner: Address = walletAddress): Promise<Money> {
+  let privateProblem: unknown;
   const [gas, publicUsd, privateUsd] = await Promise.all([
-    publicClient.getBalance({ address: walletAddress }),
-    publicClient.readContract({ address: cfg.usd, abi: erc20Abi, functionName: "balanceOf", args: [walletAddress] }),
-    state.unlocked ? privateBalanceOf(walletAddress).catch(() => undefined) : undefined,
+    publicClient.getBalance({ address: owner }),
+    publicClient.readContract({ address: cfg.usd, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
+    state.unlocked ? privateBalanceOf(owner).catch((e: unknown) => { privateProblem = e; return undefined; }) : undefined,
   ]);
-  return { gas, publicUsd, privateUsd };
+  return { gas, publicUsd, privateUsd, ...(privateProblem !== undefined ? { privateProblem } : {}) };
 }
 
 /** The stand-in dollars have an open tap: anyone can mint them. They are worth nothing. */
@@ -301,7 +480,9 @@ export async function getTestDollars() {
 /** Swap public dollars for the encrypted kind, one for one. The amount moved in is public; what happens to it after is not. */
 export async function makePrivate(amount: bigint) {
   await onChain();
-  await mined(await walletClient.writeContract({ address: cfg.usd, abi: erc20Abi, functionName: "approve", args: [cfg.privateUsd, amount] }));
+  // An approval left by an attempt that stopped half way is used, not asked for and paid for again.
+  const approved = await publicClient.readContract({ address: cfg.usd, abi: parseAbi(["function allowance(address owner, address spender) view returns (uint256)"]), functionName: "allowance", args: [walletAddress, cfg.privateUsd] }).catch(() => 0n);
+  if (approved < amount) await mined(await walletClient.writeContract({ address: cfg.usd, abi: erc20Abi, functionName: "approve", args: [cfg.privateUsd, amount] }));
   await mined(await walletClient.writeContract({ address: cfg.privateUsd, abi: wrapperAbi, functionName: "wrap", args: [walletAddress, amount] }));
 }
 
@@ -314,41 +495,92 @@ export async function stipendPerOutput(): Promise<bigint> {
   return (await suggestedFee(cfg.relayerUrl)) * 8n;
 }
 
+/** This wallet's private balance, read now. Asks for the read permit if it is not signed yet, and throws when the amount cannot be read. */
+export async function privateBalance(): Promise<bigint> {
+  await unlock();
+  return privateBalanceOf(walletAddress);
+}
+
 /**
  * Pay private dollars to one person. The payment goes out as OUTPUTS fresh one-time accounts:
  * one holds the money, the others hold an encrypted zero and belong to other registered users.
+ *
+ * An encrypted transfer the sender cannot cover does not revert: it moves an encrypted zero and
+ * the transaction succeeds. So the balance is read first and a short one is refused here, and it
+ * is read again afterwards. `moved` is what left the balance, or undefined when that could not
+ * be read; only a caller that sees `moved === amount` may say the money was sent.
  */
-export async function sendPrivate(recipient: Address, amount: bigint, stipend: bigint) {
+export async function sendPrivate(recipient: Address, amount: bigint, stipend: bigint, onMined?: () => void) {
+  const sender = walletAddress;
+  const handleBefore = await balanceHandle(sender);
+  if (live) await unlock();
+  const before = await read(handleBefore);
+  if (before < amount) throw before === 0n ? told("Make some dollars private first.") : told("You have ${0} private. That is less than the ${1} you are sending.", usd(before), usd(amount));
+  const fees = stipend * BigInt(OUTPUTS);
+  const gas = await publicClient.getBalance({ address: sender });
+  if (gas <= fees) throw told("Your wallet holds {0} BNB. This payment hands out {1} BNB in fee money and pays a network fee on top.", bnb(gas), bnb(fees));
+
   const dir = await directory();
   const meta = await lookupMeta(recipient, dir);
   const others = [...dir].filter(([owner]) => owner !== recipient.toLowerCase()).map(([, m]) => m).filter(usableMetaAddress);
   // With nobody else registered the decoys go to the recipient too: the amounts stay hidden, the recipient is less so.
-  if (others.length === 0) { if (!live) throw new Error(t("There is nobody else registered to act as cover yet.")); others.push(meta); }
+  if (others.length === 0) { if (!live) throw told("There is nobody else registered to act as cover yet."); others.push(meta); }
   const decoys = Array.from({ length: OUTPUTS - 1 }, () => others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!);
 
   await onChain();
-  const allowed = await publicClient.readContract({ address: cfg.privateUsd, abi: wrapperAbi, functionName: "isOperator", args: [walletAddress, cfg.router] });
+  if (walletAddress !== sender) throw told("Your wallet changed account. Review the payment again.");
+  const allowed = await publicClient.readContract({ address: cfg.privateUsd, abi: wrapperAbi, functionName: "isOperator", args: [sender, cfg.router] });
   if (!allowed) await mined(await walletClient.writeContract({ address: cfg.privateUsd, abi: wrapperAbi, functionName: "setOperator", args: [cfg.router, 2 ** 48 - 1] }));
 
-  const send = await buildSend({ encrypt, router: cfg.router, factory: cfg.factory, accountCreationCode: cfg.accountCreationCode, sender: walletAddress, recipient: meta, amount, decoys });
-  const receipt = await mined(await walletClient.writeContract({ address: cfg.router, abi: routerAbi, functionName: "send", args: [cfg.privateUsd, send.outputs, send.inputProof, stipend], value: stipend * BigInt(OUTPUTS) }));
-  return { oneTimeAccount: send.realAccount, txHash: receipt.transactionHash };
+  const send = await buildSend({ encrypt, router: cfg.router, factory: cfg.factory, accountCreationCode: cfg.accountCreationCode, sender, recipient: meta, amount, decoys });
+  const receipt = await mined(await walletClient.writeContract({ address: cfg.router, abi: routerAbi, functionName: "send", args: [cfg.privateUsd, send.outputs, send.inputProof, stipend], value: fees }));
+  onMined?.();
+
+  // Asked at the block of the receipt, so a node that has not caught up cannot answer with the old
+  // balance. Zama may need a while before a new amount can be read; past the wait it stays unknown.
+  const moved = await Promise.race([
+    (async () => {
+      const handleAfter = await publicClient.readContract({ address: cfg.privateUsd, abi: wrapperAbi, functionName: "confidentialBalanceOf", args: [sender], blockNumber: receipt.blockNumber });
+      // Every transfer writes a new handle, even one that moved nothing. The same handle means a stale answer.
+      if (handleAfter === handleBefore) return undefined;
+      return before - (await read(handleAfter));
+    })().catch(() => undefined),
+    sleep(live ? 45_000 : 10_000).then(() => undefined),
+  ]);
+  return { oneTimeAccount: send.realAccount, txHash: receipt.transactionHash, moved };
 }
 
 // ---------------------------------------------------------------- inbox
 
-/** `balance` is private dollars; `gas` is the BNB stipend that pays the relayer. `unverified`: the balance is only what the sender's note says. */
-export type Payment = Found & { balance: bigint; gas: bigint; used: boolean; unverified?: boolean };
+/**
+ * `balance` is private dollars; `gas` is the BNB stipend that pays the relayer.
+ * `unverified`: the balance could not be read, and `balance` is only what the sender's note claims.
+ * A sender who could not cover the payment still leaves a note with the full amount, so an
+ * unverified balance must be shown as the sender's claim, never as money held.
+ * `nothingArrived`: the account was announced but no transfer ever reached it.
+ */
+export type Payment = Found & { balance: bigint; gas: bigint; used: boolean; unverified?: boolean; nothingArrived?: boolean };
+
+// A one-time account that has been deployed stays deployed, so that answer is asked for once.
+const deployed = new Set<string>();
+const isDeployed = async (account: Address) => {
+  if (deployed.has(account)) return true;
+  const code = await publicClient.getCode({ address: account });
+  if (code && code !== "0x") deployed.add(account);
+  return deployed.has(account);
+};
 
 export async function loadInbox(me: RecipientKeys) {
   const head = await publicClient.getBlockNumber();
   const result = await scan(publicClient, { announcer: cfg.announcer, factory: cfg.factory, accountCreationCode: cfg.accountCreationCode, recipient: me, fromBlock: BigInt(cfg.startBlock), toBlock: head, ...(live ? { chunk: head } : {}) });
   const all: Payment[] = await Promise.all(
-    result.found.map(async (f) => {
+    result.found.map(async (f): Promise<Payment> => {
+      const [gas, used] = await Promise.all([publicClient.getBalance({ address: f.account }), isDeployed(f.account)]);
+      if (!live) return { ...f, balance: await privateBalanceOf(f.account), gas, used };
       // On a public network only the one-time account itself may read its balance, and it cannot sign
-      // for that until the post-quantum check is live there. Until then: the sender's note, and whether anything is held at all.
-      const [balance, gas, code] = await Promise.all([live ? balanceHandle(f.account).then((h) => (/^0x0+$/.test(h) ? 0n : f.claimedAmount ?? 0n)) : privateBalanceOf(f.account), publicClient.getBalance({ address: f.account }), publicClient.getCode({ address: f.account })]);
-      return { ...f, balance, gas, used: !!code, ...(live ? { unverified: true } : {}) };
+      // for that until the post-quantum check is live there. Until then: the sender's note, and whether anything was ever transferred.
+      const touched = !isZero(await balanceHandle(f.account));
+      return { ...f, balance: touched ? f.claimedAmount ?? 0n : 0n, gas, used, unverified: true, ...(!touched && !used ? { nothingArrived: true } : {}) };
     }),
   );
   // A decoy addressed to me: the sender's note says zero and the account never held anything.
@@ -364,7 +596,7 @@ export async function loadInbox(me: RecipientKeys) {
  * wallet is not involved, so nothing on-chain ties this account to it.
  */
 export async function spend(p: Payment, target: { kind: "person" | "address"; address: Address }, amount: bigint) {
-  if (live) throw new Error(t("Spending from a one-time account is not open on this network yet."));
+  if (live) throw told("Spending from a one-time account is not open on this network yet.");
   const enc = await encrypt({ contract: cfg.privateUsd, user: p.account, values: [amount] });
   const transfer = getAbiItem({ abi: wrapperAbi, name: "confidentialTransfer", args: ["0x0000000000000000000000000000000000000000", "0x", "0x"] });
   const move = (to: Address): Call => ({ to: cfg.privateUsd, value: 0n, data: encodeFunctionData({ abi: [transfer], args: [to, enc.handles[0]!, enc.inputProof] }) });
@@ -388,14 +620,26 @@ export async function spend(p: Payment, target: { kind: "person" | "address"; ad
 
 // ---------------------------------------------------------------- public record
 
-export type PublicRow = { block: bigint; txHash: Hex; sender: Address; viaRelayer: boolean; oneTimeAccount: Address };
+/**
+ * `via` says who called the announcer: the send router (a wallet paying), the agent allowance
+ * contract (an agent paying from its budget), a one-time account whose transaction someone else
+ * submitted (a relayed spend), or an account announcing for itself.
+ */
+export type PublicRow = { block: bigint; txHash: Hex; sender: Address; caller: Address; via: "router" | "agent" | "relayed" | "direct"; viaRelayer: boolean; oneTimeAccount: Address };
+
+// Who submitted a mined transaction never changes, so each is asked for once and not on every refresh.
+const submitters = new Map<Hex, Address>();
+const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 /** What anyone watching the chain sees: who submitted, and fresh accounts nobody can attribute. */
 export async function loadPublicRecord(): Promise<PublicRow[]> {
   const logs = (await publicClient.getLogs({ address: cfg.announcer, event: getAbiItem({ abi: announcerAbi, name: "Announcement" }), fromBlock: BigInt(cfg.startBlock) })).slice(-12);
-  const senders = new Map<Hex, Address>();
-  await Promise.all([...new Set(logs.map((l) => l.transactionHash!))].map(async (hash) => senders.set(hash, (await publicClient.getTransaction({ hash })).from)));
-  return logs.map((l) => ({ block: l.blockNumber!, txHash: l.transactionHash!, sender: senders.get(l.transactionHash!)!, viaRelayer: l.args.caller!.toLowerCase() !== cfg.router.toLowerCase(), oneTimeAccount: l.args.stealthAccount! })).reverse();
+  await Promise.all([...new Set(logs.map((l) => l.transactionHash!))].filter((hash) => !submitters.has(hash)).map(async (hash) => submitters.set(hash, (await publicClient.getTransaction({ hash })).from)));
+  return logs.map((l) => {
+    const sender = submitters.get(l.transactionHash!)!, caller = l.args.caller!;
+    const via = same(caller, cfg.router) ? "router" : same(caller, cfg.allowance) ? "agent" : same(caller, sender) ? "direct" : "relayed";
+    return { block: l.blockNumber!, txHash: l.transactionHash!, sender, caller, via, viaRelayer: via === "relayed", oneTimeAccount: l.args.stealthAccount! } as const;
+  }).reverse();
 }
 
 // ---------------------------------------------------------------- formatting

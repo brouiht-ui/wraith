@@ -6,8 +6,7 @@
 //    request and tells the mock the answer. On BNB testnet the chain does this itself.
 //  - The encrypted token runs on Zama's local stand-in stack (see sdk/src/fhe-local.ts): same
 //    contracts and handles as the real network, but amounts are readable on the node.
-import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -20,10 +19,15 @@ import { encryptAmounts, readLocal } from "../../sdk/src/fhe-local.ts";
 import { buildSend } from "../../sdk/src/send.ts";
 import { generateRecipient, verify } from "../../sdk/src/stealth.ts";
 import { erc20Abi, routerAbi, wrapperAbi } from "../../sdk/src/token.ts";
-import { createRelayer } from "../src/relayer.ts";
+import { createRelayer, parseOrigins } from "../src/relayer.ts";
 
 const CHAIN_PORT = Number(process.env.CHAIN_PORT ?? 8546);
 const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8787);
+// The demo relayer signs with throwaway keys and trusts whatever it is told about signatures,
+// so by default only this machine can reach it, and only pages served from this machine may
+// call it from a browser. HOST and CORS_ORIGINS (comma-separated, or "*") widen that.
+const HOST = process.env.HOST || "127.0.0.1";
+const ORIGINS = parseOrigins(process.env.CORS_ORIGINS) ?? ["localhost"];
 const OUT_FILE = process.env.OUT_FILE ?? new URL("../../app/src/deployment.local.json", import.meta.url);
 const rpc = `http://127.0.0.1:${CHAIN_PORT}`;
 const chain = { ...foundry, rpcUrls: { default: { http: [rpc] } } };
@@ -49,21 +53,54 @@ const creationCode = artifact("StealthAccount").bytecode.object as Hex;
 // Foundry's installer puts anvil in ~/.foundry/bin, which is not always on PATH.
 const foundryAnvil = join(homedir(), ".foundry", "bin", process.platform === "win32" ? "anvil.exe" : "anvil");
 const anvilPath = process.env.ANVIL ?? (existsSync(foundryAnvil) ? foundryAnvil : "anvil");
-const anvil = spawn(anvilPath, ["--port", String(CHAIN_PORT), "--silent"], { stdio: "ignore" });
-const stop = () => { anvil.kill(); process.exit(0); };
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
 
 const publicClient = createPublicClient({ chain, transport: http(rpc), cacheTime: 0, pollingInterval: 100 });
 const testClient = createTestClient({ chain, transport: http(rpc), mode: "anvil" });
 const wallet = (account: typeof deployer) => createWalletClient({ chain, transport: http(rpc), account });
 const mined = (hash: Hex) => publicClient.waitForTransactionReceipt({ hash });
 
-for (let i = 0; ; i++) {
-  try { await publicClient.getBlockNumber(); break; } catch {
-    if (i > 100) throw new Error("anvil did not start");
-    await new Promise((r) => setTimeout(r, 100));
+let anvil: ChildProcess | undefined;
+// Whatever ends this script (a failed step below, Ctrl-C, a port already in use) the chain it
+// started goes with it. Left running, it would hold the port and the next start would meet it.
+process.on("exit", () => { anvil?.kill(); });
+const stop = () => process.exit(0);
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+const fail = (e: unknown): never => {
+  console.error("local demo failed:", e instanceof Error ? e.message : e);
+  process.exit(1);
+};
+process.on("uncaughtException", fail);
+process.on("unhandledRejection", fail);
+
+// Something may already be listening on the chain port: an earlier demo that was not stopped,
+// or a different chain altogether. Deploying onto it would mix this demo's contracts and play
+// money into state nobody expects, and overwrite code at fixed addresses. Only a chain with
+// the right id and nothing on it yet is used as it is; anything else is refused.
+const answering = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }), signal: AbortSignal.timeout(2000) })
+  // No answer: the port is free. An answer that is not a chain's: something else lives there.
+  .then((r) => r.json().then((j) => Number((j as { result?: string }).result), () => NaN), () => undefined);
+if (answering !== undefined && !Number.isInteger(answering)) fail(new Error(`port ${CHAIN_PORT} is in use by something that is not a chain node. Stop it or set CHAIN_PORT to a free port.`));
+if (answering !== undefined) {
+  const [height, deploys] = await Promise.all([publicClient.getBlockNumber(), publicClient.getTransactionCount({ address: deployer.address })]);
+  if (answering !== chain.id) fail(new Error(`port ${CHAIN_PORT} already answers as chain ${answering}, not the local demo chain ${chain.id}. Stop it or set CHAIN_PORT to a free port.`));
+  if (height > 0n || deploys > 0) fail(new Error(`a chain with existing state (block ${height}) is already running on port ${CHAIN_PORT}. Stop it or set CHAIN_PORT to a free port; the demo only deploys onto a fresh chain.`));
+  console.log(`using the empty local chain already running on port ${CHAIN_PORT}`);
+} else {
+  anvil = spawn(anvilPath, ["--port", String(CHAIN_PORT), "--silent"], { stdio: "ignore" });
+  let gone: string | undefined;
+  anvil.on("error", (e) => { gone = `could not start anvil (${e.message}). Is Foundry installed? Set ANVIL to its path.`; });
+  anvil.on("exit", (code) => { gone ??= `anvil exited with code ${code} before the demo was ready`; });
+  for (let i = 0; ; i++) {
+    if (gone) fail(new Error(gone));
+    try { await publicClient.getBlockNumber(); break; } catch {
+      if (i > 100) fail(new Error("anvil did not start"));
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
+  // From here on anvil only stops because this script does.
+  anvil.removeAllListeners("exit");
+  anvil.on("exit", (code) => fail(new Error(`the local chain stopped (code ${code})`)));
 }
 for (const a of [deployer, relayerAcct, privateKeyToAccount(devWalletKey), ...contacts.map((c) => c.account)]) {
   await testClient.setBalance({ address: a.address, value: parseEther("10") });
@@ -128,18 +165,24 @@ for (const [amount, purpose] of [[12_500_000n, "Market data, 40 calls"], [30n * 
   });
 }
 
-const relayer = createRelayer({ publicClient, walletClient: wallet(relayerAcct), account: relayerAcct, chain, factory, accountCreationCode: creationCode });
-
 /** Stand-in for the chain's own signature check: verify for real, then teach the mock. */
-async function oracle(body: { calls: { to: Address; value: string; data: Hex }[]; deadline: string; fee: string; publicKey: Hex; signature: Hex }) {
+async function oracle(body: { calls: { to: Address; value: bigint; data: Hex }[]; deadline: bigint; fee: bigint; publicKey: Hex; signature: Hex }) {
   const account = stealthAddress(factory, creationCode, hexToBytes(body.publicKey));
   const deployed = await publicClient.getCode({ address: account });
   const nonce = deployed ? await publicClient.readContract({ address: account, abi: accountAbi, functionName: "nonce" }) : 0n;
-  const calls = body.calls.map((c) => ({ to: c.to, value: BigInt(c.value), data: c.data }));
-  const hash = executeHash(chain.id, account, nonce, BigInt(body.deadline), BigInt(body.fee), calls);
+  const hash = executeHash(chain.id, account, nonce, body.deadline, body.fee, body.calls);
   if (!verify(hexToBytes(body.signature), hexToBytes(hash), hexToBytes(body.publicKey))) return;
   await mined(await wallet(deployer).writeContract({ address: PRECOMPILE, abi: parseAbi(["function allow(bytes32)"]), functionName: "allow", args: [keccak256(concat([body.publicKey, hash, body.signature]))] }));
 }
+
+// The same relayer the real network gets, limits and all, with the stand-in check run just
+// before each action is simulated. One browser on one machine makes every request from the
+// same address, so the per-caller limit is set well above what clicking around can reach.
+const relayer = createRelayer({
+  publicClient, walletClient: wallet(relayerAcct), account: relayerAcct, chain, factory, accountCreationCode: creationCode,
+  allowedOrigins: ORIGINS, rateLimit: { perIp: 600 },
+  prepare: (req) => oracle(req).catch(() => {}),
+});
 
 // Welcome payment: when someone new registers, Mara pays them, so the inbox has something in it.
 const mara = contacts[0]!;
@@ -167,25 +210,9 @@ publicClient.watchContractEvent({
   },
 });
 
-const cors = { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" };
-createServer(async (req, res) => {
-  const send = (status: number, body: unknown) => { res.writeHead(status, cors); res.end(JSON.stringify(body)); };
-  try {
-    if (req.method === "OPTIONS") return send(204, {});
-    if (req.method === "POST" && req.url === "/relay") {
-      const chunks: Buffer[] = [];
-      for await (const c of req) chunks.push(c as Buffer);
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      await oracle(body).catch(() => {});
-      return send(200, await relayer.relay(body));
-    }
-    return send(200, await relayer.info());
-  } catch (e) {
-    send((e as { status?: number }).status ?? 500, { error: (e as Error).message, required: (e as { required?: string }).required });
-  }
-}).listen(RELAY_PORT, () => console.log(`local demo ready: chain ${rpc}, relayer http://127.0.0.1:${RELAY_PORT}`));
-
-writeFileSync(OUT_FILE, JSON.stringify({
+// Written only once the relayer is listening: the file appearing is how the app and the tests
+// know the demo is ready, and a demo that failed to start must not leave one behind.
+const deployment = {
   network: "Local demo chain", chainId: chain.id, rpcUrl: rpc, relayerUrl: `http://127.0.0.1:${RELAY_PORT}`,
   announcer, factory, registry, accountCreationCode: creationCode, startBlock: 0,
   usd, privateUsd, router, fheMode: "local-stand-in", devWalletKey,
@@ -194,4 +221,8 @@ writeFileSync(OUT_FILE, JSON.stringify({
   allowance,
   agents: agents.map((a) => ({ name: a.name, id: a.id.toString(), address: a.account.address, key: a.key, seedHex: a.seedHex, noteKey: a.noteKey, owner: "Mara" })),
   ownerKeys: { Mara: key("Mara") },
-}, null, 2));
+};
+relayer.server.listen(RELAY_PORT, HOST, () => {
+  writeFileSync(OUT_FILE, JSON.stringify(deployment, null, 2));
+  console.log(`local demo ready: chain ${rpc}, relayer http://${HOST}:${RELAY_PORT}`);
+});

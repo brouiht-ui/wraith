@@ -85,6 +85,10 @@ contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
         uint32 minDepositors
     ) external returns (uint256 id) {
         if (address(tokenIn) == address(tokenOut) || closeTime <= block.timestamp) revert BadParams();
+        // Anyone may call `settle`, and so may choose the moment the batch trades. The floor is
+        // the only thing that limits what a caller who moves the price first can take, so a
+        // batch without one is not allowed.
+        if (minPriceE18 == 0) revert BadParams();
         if (!supported[address(tokenIn)] || !supported[address(tokenOut)]) revert UnsupportedToken();
         id = ++batchCount;
         Batch storage b = batches[id];
@@ -168,26 +172,43 @@ contract BatchSwap is ZamaMultiChainConfig, ReentrancyGuard {
             return;
         }
 
-        uint256 outBefore = uOut.balanceOf(address(this));
-        uIn.forceApprove(address(venue), got);
-        try venue.swap(uIn, uOut, got, (got * b.minPriceE18) / 1e18) {
-            uint256 rate = b.tokenOut.rate();
-            uint256 outUnits = (uOut.balanceOf(address(this)) - outBefore) / rate;
-            if (outUnits > type(uint64).max) outUnits = type(uint64).max;
-            uOut.forceApprove(address(b.tokenOut), outUnits * rate);
-            b.tokenOut.wrap(address(this), outUnits * rate);
+        // The trade and the wrapping of its proceeds run as one call that either fully happens
+        // or fully does not. If only the trade were guarded, a failure while wrapping the
+        // proceeds would revert `settle` every time and the batch could never finish.
+        try this.tradeAndWrap(id, got) returns (uint64 outUnits) {
             b.totalIn = clearTotal;
-            b.totalOut = uint64(outUnits);
+            b.totalOut = outUnits;
             b.status = Status.Settled;
-            emit Settled(id, clearTotal, uint64(outUnits));
+            emit Settled(id, clearTotal, outUnits);
         } catch {
-            // Price floor not met (or the venue failed): put the input back and refund.
-            uIn.forceApprove(address(venue), 0);
+            // Price floor not met (or the venue or the wrapping failed): put the input back and
+            // refund.
             uIn.forceApprove(address(b.tokenIn), got);
             b.tokenIn.wrap(address(this), got);
             b.status = Status.Refunded;
             emit Refunded(id);
         }
+    }
+
+    /// @notice Only this contract calls this, from inside `settle`. It is external so that
+    /// `settle` can undo all of it at once if any step fails.
+    function tradeAndWrap(uint256 id, uint256 got) external returns (uint64) {
+        if (msg.sender != address(this)) revert WrongStatus();
+        Batch storage b = batches[id];
+        IERC20 uIn = IERC20(b.tokenIn.underlying());
+        IERC20 uOut = IERC20(b.tokenOut.underlying());
+
+        uint256 outBefore = uOut.balanceOf(address(this));
+        uIn.forceApprove(address(venue), got);
+        venue.swap(uIn, uOut, got, (got * b.minPriceE18) / 1e18);
+        uint256 rate = b.tokenOut.rate();
+        // Counted from what arrived, not from what the venue says it sent. Anything smaller
+        // than one confidential unit stays here.
+        uint256 outUnits = (uOut.balanceOf(address(this)) - outBefore) / rate;
+        if (outUnits > type(uint64).max) outUnits = type(uint64).max;
+        uOut.forceApprove(address(b.tokenOut), outUnits * rate);
+        b.tokenOut.wrap(address(this), outUnits * rate);
+        return uint64(outUnits);
     }
 
     /// @notice Collect proceeds (or a refund) to any address, typically a fresh one-time account.

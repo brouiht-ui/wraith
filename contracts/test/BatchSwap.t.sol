@@ -12,6 +12,8 @@ import {MockAmm} from "./MockAmm.sol";
 
 contract BatchSwapTest is TestFhevm {
     uint64 constant U = 1e6;
+    /// A floor the test pool clears: 0.004 shares per dollar, 250 dollars a share at worst.
+    uint256 constant FLOOR = 0.004e18;
 
     StockToken usd;
     StockToken aapl;
@@ -132,7 +134,7 @@ contract BatchSwapTest is TestFhevm {
     }
 
     function test_refunds_whenTooFewDepositors_withoutRevealingAnything() public {
-        uint256 id = _open(0, 3);
+        uint256 id = _open(FLOOR, 3);
         _deposit(alice, id, 500 * U);
         _deposit(bob, id, 700 * U);
         vm.warp(block.timestamp + 10 minutes);
@@ -167,7 +169,7 @@ contract BatchSwapTest is TestFhevm {
     }
 
     function test_overdepositCountsAsZero() public {
-        uint256 id = _open(0, 2);
+        uint256 id = _open(FLOOR, 2);
         _deposit(alice, id, 50_000 * U); // alice only has 10,000
         _deposit(bob, id, 1_000 * U);
         uint64 clear = _closeAndSettle(id);
@@ -183,7 +185,7 @@ contract BatchSwapTest is TestFhevm {
     }
 
     function test_twoDepositsBySameAccountAddUp() public {
-        uint256 id = _open(0, 2);
+        uint256 id = _open(FLOOR, 2);
         _deposit(alice, id, 400 * U);
         _deposit(alice, id, 600 * U);
         _deposit(bob, id, 1_000 * U);
@@ -197,7 +199,7 @@ contract BatchSwapTest is TestFhevm {
     }
 
     function test_guards() public {
-        uint256 id = _open(0, 2);
+        uint256 id = _open(FLOOR, 2);
         _deposit(alice, id, 100 * U);
         _deposit(bob, id, 100 * U);
 
@@ -234,7 +236,7 @@ contract BatchSwapTest is TestFhevm {
 
     /// Anyone can finalize the unwrap on the token itself. The batch must still settle and pay.
     function test_attack_directFinalizeOnTheToken_batchStillSettles() public {
-        uint256 id = _open(0, 2);
+        uint256 id = _open(FLOOR, 2);
         _deposit(alice, id, 1_000 * U);
         _deposit(bob, id, 3_000 * U);
         vm.warp(block.timestamp + 10 minutes);
@@ -269,8 +271,186 @@ contract BatchSwapTest is TestFhevm {
     function test_attack_unknownTokenCannotOpenABatch() public {
         ConfidentialWrapper other = new ConfidentialWrapper(IERC20(address(usd)), "Other", "cOTHER");
         vm.expectRevert(BatchSwap.UnsupportedToken.selector);
-        swap.open(other, cAapl, uint48(block.timestamp + 10 minutes), 0, 0);
+        swap.open(other, cAapl, uint48(block.timestamp + 10 minutes), FLOOR, 0);
         vm.expectRevert(BatchSwap.UnsupportedToken.selector);
-        swap.open(cUsd, other, uint48(block.timestamp + 10 minutes), 0, 0);
+        swap.open(cUsd, other, uint48(block.timestamp + 10 minutes), FLOOR, 0);
+    }
+
+    /// A batch with no floor would let whoever calls `settle` pick the price.
+    function test_open_rejectsZeroFloor() public {
+        vm.expectRevert(BatchSwap.BadParams.selector);
+        swap.open(cUsd, cAapl, uint48(block.timestamp + 10 minutes), 0, 2);
+        // The smallest floor is accepted; the opener decides how tight it is.
+        swap.open(cUsd, cAapl, uint48(block.timestamp + 10 minutes), 1, 2);
+    }
+
+    /// The step `settle` runs through itself cannot be called by anyone else.
+    function test_tradeAndWrap_onlyTheContractItself() public {
+        uint256 id = _open(FLOOR, 2);
+        _deposit(alice, id, 100 * U);
+        _deposit(bob, id, 100 * U);
+        vm.warp(block.timestamp + 10 minutes);
+        swap.close(id);
+        vm.prank(alice.addr);
+        vm.expectRevert(BatchSwap.WrongStatus.selector);
+        swap.tradeAndWrap(id, 200 * U);
+    }
+
+    /// Two batches are open at once and their money sits in the same contract balance. Each
+    /// settles on its own sum and pays only its own depositors.
+    function test_twoBatchesAtOnce_settleAndPayIndependently() public {
+        uint256 a = _open(FLOOR, 2);
+        uint256 b = _open(FLOOR, 2);
+        _deposit(alice, a, 1_000 * U);
+        _deposit(bob, b, 500 * U);
+        _deposit(bob, a, 3_000 * U);
+        _deposit(carol, b, 1_500 * U);
+
+        vm.warp(block.timestamp + 10 minutes);
+        swap.close(a);
+        swap.close(b);
+        (uint64 clearA, bytes memory proofA) = decryptPublicWithSignatures(euint64.wrap(_unwrapId(a)));
+        (uint64 clearB, bytes memory proofB) = decryptPublicWithSignatures(euint64.wrap(_unwrapId(b)));
+        assertEq(clearA, 4_000 * U);
+        assertEq(clearB, 2_000 * U);
+
+        // One batch's proof does not settle the other.
+        vm.expectRevert();
+        swap.settle(a, clearB, proofB);
+
+        // The later batch settles first, while the earlier one's money is not even here yet.
+        uint256 expectedB = amm.quote(IERC20(address(usd)), 2_000 * U);
+        swap.settle(b, clearB, proofB);
+        assertEq(uint8(_status(a)), uint8(BatchSwap.Status.Unwrapping), "the other batch is untouched");
+        uint256 expectedA = amm.quote(IERC20(address(usd)), 4_000 * U);
+        swap.settle(a, clearA, proofA);
+
+        (uint64 inA, uint64 outA) = _totals(a);
+        (uint64 inB, uint64 outB) = _totals(b);
+        assertEq(inA, 4_000 * U);
+        assertEq(inB, 2_000 * U);
+        assertEq(outA, expectedA);
+        assertEq(outB, expectedB);
+        assertEq(usd.balanceOf(address(swap)), 0, "every dollar of both sums was traded");
+
+        vm.prank(carol.addr);
+        swap.claim(b, carol.addr);
+        vm.prank(alice.addr);
+        swap.claim(a, alice.addr);
+        vm.prank(bob.addr);
+        swap.claim(a, bob.addr);
+        vm.prank(bob.addr);
+        swap.claim(b, bob.addr);
+
+        // Alice was only in the first batch and cannot claim from the second.
+        vm.prank(alice.addr);
+        vm.expectRevert(BatchSwap.NothingToClaim.selector);
+        swap.claim(b, alice.addr);
+
+        assertEq(_bal(cAapl, alice), uint256(outA) / 4);
+        assertEq(_bal(cAapl, bob), (uint256(outA) * 3) / 4 + uint256(outB) / 4);
+        assertEq(_bal(cAapl, carol), (uint256(outB) * 3) / 4);
+        // Whatever is left is rounding dust: less than one unit per claim.
+        uint256 paid = uint256(_bal(cAapl, alice)) + _bal(cAapl, bob) + _bal(cAapl, carol);
+        uint256 left = plaintextOf(cAapl.confidentialBalanceOf(address(swap)));
+        assertEq(paid + left, uint256(outA) + outB, "nothing was created or lost");
+        assertLt(left, 4, "only rounding dust stays behind");
+    }
+
+    /// One batch trades and the other is refunded, out of the same balances. The refund must
+    /// come back in full and must not eat into the other batch's proceeds.
+    function test_twoBatchesAtOnce_oneSettlesOneRefunds() public {
+        uint256 good = _open(FLOOR, 2);
+        uint256 bad = _open(0.006e18, 2); // a floor the pool cannot meet
+        _deposit(alice, good, 1_000 * U);
+        _deposit(bob, good, 1_000 * U);
+        _deposit(alice, bad, 700 * U);
+        _deposit(carol, bad, 300 * U);
+
+        vm.warp(block.timestamp + 10 minutes);
+        swap.close(good);
+        swap.close(bad);
+        (uint64 clearGood, bytes memory proofGood) = decryptPublicWithSignatures(euint64.wrap(_unwrapId(good)));
+        (uint64 clearBad, bytes memory proofBad) = decryptPublicWithSignatures(euint64.wrap(_unwrapId(bad)));
+        swap.settle(good, clearGood, proofGood);
+        swap.settle(bad, clearBad, proofBad);
+        assertEq(uint8(_status(good)), uint8(BatchSwap.Status.Settled));
+        assertEq(uint8(_status(bad)), uint8(BatchSwap.Status.Refunded));
+        assertEq(usd.balanceOf(address(swap)), 0, "the refunded sum was wrapped again, not left loose");
+
+        (, uint64 out) = _totals(good);
+        vm.prank(alice.addr);
+        swap.claim(bad, alice.addr);
+        vm.prank(carol.addr);
+        swap.claim(bad, carol.addr);
+        vm.prank(alice.addr);
+        swap.claim(good, alice.addr);
+        vm.prank(bob.addr);
+        swap.claim(good, bob.addr);
+
+        assertEq(_bal(cUsd, alice), 9_000 * U, "the refund came back; the traded part did not");
+        assertEq(_bal(cUsd, carol), 10_000 * U);
+        assertEq(_bal(cUsd, bob), 9_000 * U);
+        assertEq(_bal(cAapl, alice), out / 2);
+        assertEq(_bal(cAapl, bob), out / 2);
+        assertEq(_bal(cAapl, carol), 0);
+        assertEq(plaintextOf(cUsd.confidentialBalanceOf(address(swap))), 0, "no input is left in the contract");
+    }
+
+    /// Every deposit turned out to be zero. The batch still closes cleanly, with no trade.
+    function test_settle_zeroTotal() public {
+        uint256 id = _open(FLOOR, 2);
+        _deposit(alice, id, 0);
+        _deposit(bob, id, 50_000 * U); // more than bob has, so it counts as zero
+        uint256 poolUsdBefore = usd.balanceOf(address(amm));
+        uint64 clear = _closeAndSettle(id);
+        assertEq(clear, 0);
+        assertEq(uint8(_status(id)), uint8(BatchSwap.Status.Settled));
+        (uint64 totalIn, uint64 totalOut) = _totals(id);
+        assertEq(totalIn, 0);
+        assertEq(totalOut, 0);
+        assertEq(usd.balanceOf(address(amm)), poolUsdBefore, "nothing to trade");
+
+        vm.prank(alice.addr);
+        swap.claim(id, alice.addr);
+        vm.prank(bob.addr);
+        swap.claim(id, bob.addr);
+        vm.prank(alice.addr);
+        vm.expectRevert(BatchSwap.NothingToClaim.selector);
+        swap.claim(id, alice.addr);
+        assertEq(_bal(cAapl, alice), 0);
+        assertEq(_bal(cAapl, bob), 0);
+        assertEq(_bal(cUsd, alice), 10_000 * U);
+        assertEq(_bal(cUsd, bob), 10_000 * U);
+    }
+
+    /// The unwrap was finalized on the token by a stranger, so the money was already here when
+    /// `settle` ran. The floor is not met. The refund is the proven sum, wrapped back.
+    function test_refunds_whenPriceFloorIsNotMet_afterDirectFinalize() public {
+        uint256 id = _open(0.006e18, 2);
+        _deposit(alice, id, 1_000 * U);
+        _deposit(bob, id, 2_000 * U);
+        vm.warp(block.timestamp + 10 minutes);
+        swap.close(id);
+        bytes32 unwrapId = _unwrapId(id);
+        (uint64 clear, bytes memory proof) = decryptPublicWithSignatures(euint64.wrap(unwrapId));
+        vm.prank(carol.addr);
+        cUsd.finalizeUnwrap(unwrapId, clear, proof);
+        // Loose dollars that belong to nobody must not be swept into the refund.
+        usd.mint(address(swap), 77 * U);
+
+        uint256 poolUsdBefore = usd.balanceOf(address(amm));
+        swap.settle(id, clear, proof);
+        assertEq(uint8(_status(id)), uint8(BatchSwap.Status.Refunded));
+        assertEq(usd.balanceOf(address(amm)), poolUsdBefore, "no trade happened");
+        assertEq(usd.balanceOf(address(swap)), 77 * U, "exactly the proven sum was wrapped back");
+        assertEq(usd.allowance(address(swap), address(amm)), 0, "the venue keeps no approval");
+
+        vm.prank(alice.addr);
+        swap.claim(id, alice.addr);
+        vm.prank(bob.addr);
+        swap.claim(id, bob.addr);
+        assertEq(_bal(cUsd, alice), 10_000 * U);
+        assertEq(_bal(cUsd, bob), 10_000 * U);
     }
 }

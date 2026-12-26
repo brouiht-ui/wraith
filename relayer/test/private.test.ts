@@ -6,7 +6,7 @@
 // proves is that the contracts, proofs, scanning and relaying fit together.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +41,12 @@ before(async () => {
   }
   cfg = JSON.parse(readFileSync(out, "utf8"));
 });
-after(() => { demo?.kill(); });
+after(() => {
+  if (!demo?.pid) return;
+  // The demo stops its chain when asked politely, which Windows cannot do: take the pair down together.
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(demo.pid), "/T", "/F"], { stdio: "ignore" });
+  else demo.kill();
+});
 
 test("a private payment hidden among decoys is found, read and spent", async () => {
   const me = generateRecipient(crypto.getRandomValues(new Uint8Array(32)));

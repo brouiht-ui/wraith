@@ -209,5 +209,57 @@ const zh: Record<string, string> = {
   "Private balances for people and AI agents on BNB Chain.": "为个人与 AI 代理而设的 BNB Chain 私密余额。",
   "payment flow": "付款流程",
   "Holders can decrypt their own balances, and the two sides of a transfer can read its amount. Everyone else sees ciphertext.": "持有人可以解密自己的余额，转账双方可以读取该笔转账的金额。其他人只能看到密文。",
+
+  // Wallet connection, network and the receiving key of each wallet
+  "connect to see": "连接后显示",
+  "waiting for the chain…": "正在等待链上数据…",
+  "a different key": "另一把密钥",
+  "Your wallet is on another network. Balances still load, but nothing can be sent until it is on {0}.": "你的钱包目前在另一个网络。余额仍可读取，但要切换至 {0} 后才能发送任何交易。",
+  "Switch to {0}": "切换至 {0}",
+  "This wallet has already published a different receiving key, from another browser or an earlier seed. Payments go to that key and this browser cannot open them. Publishing the key shown here replaces it for new payments only; earlier ones stay with the old seed.":
+    "此钱包已发布另一把收款密钥，来自其他浏览器或较早的种子。付款会发往那把密钥，此浏览器无法打开。发布这里显示的密钥后，只有之后的付款会改用新密钥；之前的付款仍须用旧种子取回。",
+  "Publish this key instead": "改为发布这把密钥",
+  "This seed lives only in this browser and belongs to this wallet alone. Anyone who has it can spend everything you receive, and without it your payments are gone.":
+    "此种子只保存在这个浏览器内，并且只属于这个钱包。任何人拿到它，都可以动用你收到的全部款项；一旦遗失，你收到的款项将无法取回。",
+  "This browser is not letting the page store your receiving key. Leave private browsing, or allow site data, and reload.": "此浏览器不允许本页保存你的收款密钥。请退出无痕浏览，或允许网站数据，然后重新载入。",
+  "Your wallet changed account. Wait for this account's receiving key to appear, then publish.": "你的钱包已切换账户。请等此账户的收款密钥显示后再发布。",
+  "Your wallet changed account. Review the payment again.": "你的钱包已切换账户。请重新检查这笔付款。",
+
+  // Funds and sending
+  "Connect your wallet first, under Wallet.": "请先在“钱包”部分连接钱包。",
+  "Your wallet holds no BNB. Each step here pays a small network fee in BNB.": "你的钱包没有 BNB。这里每一步都要用 BNB 支付少量网络手续费。",
+  "Converting. Your wallet may ask twice: once to approve, once to convert…": "正在转换。钱包可能会询问两次：一次授权，一次转换…",
+  "Try again": "重试",
+  "Reading your private balance…": "正在读取你的私密余额…",
+  "Your wallet holds {0} BNB. This payment hands out {1} BNB in fee money and pays a network fee on top.": "你的钱包持有 {0} BNB。这笔付款要分发 {1} BNB 的手续费备用金，另外还要支付网络手续费。",
+  "You have ${0} private. That is less than the ${1} you are sending.": "你的私密余额为 ${0}，少于你要发送的 ${1}。",
+  "Mined. Checking that the amount left your private balance…": "交易已上链。正在核对这笔金额是否已从你的私密余额扣除…",
+  "Sent ${0} to {1}: your private balance went down by that amount. It went out as {2} outputs; one carries the payment.": "已向 {1} 发送 ${0}：你的私密余额已相应减少。款项分成 {2} 个输出发出，其中 1 个载有实际款项。",
+  "The transaction was mined but no dollars moved: your private balance is unchanged. The fee money was spent. Check your balance and try again.": "交易已上链，但没有任何美元转出：你的私密余额没有变化。手续费备用金已经用掉。请查看余额后再试。",
+  "The transaction was mined, but this page could not confirm that ${0} left your private balance. Read your balance before sending again.": "交易已上链，但本页未能确认 ${0} 已从你的私密余额扣除。再次发送前，请先读取你的余额。",
+  "This transaction is not confirmed after {0} minutes. It may still go through: check your wallet's activity before trying again.": "这笔交易在 {0} 分钟后仍未确认。它仍有可能成功：重试前，请先查看钱包内的交易记录。",
+
+  // Inbox and public record: what is known and what is only the sender's word
+  "Received, as senders state": "已收款（按付款方所述）",
+  "{0} not verified": "{0} 笔未核实",
+  "nothing arrived": "没有款项到账",
+  "announced, but nothing arrived": "已公告，但没有款项到账",
+  "sender says ${0}": "付款方称 ${0}",
+  "sender's claim, not verified": "付款方所述，未经核实",
+  "The sender's claim. Not a balance this page has read.": "这是付款方所述的金额，并非本页读取到的余额。",
+  "The amount is what the sender wrote in the note. The account is one only your seed controls, but this page cannot read its real balance, or move it on, until the post-quantum signature check is live on this network. A payment the sender could not cover looks the same until then.":
+    "这个金额是付款方写在备注里的。这个一次性账户只有你的种子可以控制，但要等此网络启用后量子签名验证后，本页才能读取它的实际余额，或把款项转出。在此之前，付款方余额不足的付款看起来也是一样的。",
+  "an agent payment": "代理付款",
+  "Wallet sends and agent payments create {0} outputs. Relayed spends use a single output. Select a red-underlined bar to reveal your own entry.":
+    "从钱包发送和代理付款都会产生 {0} 个输出。经中继方动用款项只产生 1 个输出。点击带红线的遮盖条，即可显示属于你的记录。",
+
+  // Plain sentences for errors that arrive from the wallet or the network in English
+  "You declined the request in your wallet.": "你在钱包中拒绝了这个请求。",
+  "Your wallet already has a request waiting. Open the wallet and answer it first.": "你的钱包已有一个请求在等待处理。请先打开钱包回应。",
+  "Your wallet is on another network. Switch it to {0} and try again.": "你的钱包目前在另一个网络。请切换至 {0} 后再试。",
+  "Your wallet does not hold enough BNB to pay the network fee.": "你的钱包没有足够的 BNB 支付网络手续费。",
+  "The network is limiting requests right now. Wait a moment and try again.": "网络目前正在限制请求次数。请稍候再试。",
+  "The network did not answer. Check your connection and try again.": "网络没有回应。请检查你的连接后再试。",
+  "Your wallet has another transaction waiting. Let it finish, then try again.": "你的钱包还有另一笔交易在等待处理。请等它完成后再试。",
 };
 export default zh;

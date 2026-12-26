@@ -4,12 +4,13 @@
 // receives into its own one-time accounts. Nothing in this file returns or logs the agent's
 // signing key, its receiving seed or its note key.
 import { readFileSync } from "node:fs";
-import { createPublicClient, createWalletClient, defineChain, formatUnits, getAbiItem, getAddress, hexToBytes, http, isAddress, isHex, keccak256, parseEther, parseUnits, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
+import { createPublicClient, createWalletClient, defineChain, formatEther, formatUnits, getAbiItem, getAddress, hexToBytes, http, isAddress, isHex, keccak256, parseEther, parseUnits, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { registryAbi } from "../../sdk/src/account.ts";
-import { agentPay, allowanceActivity, readAllowance } from "../../sdk/src/agent.ts";
+import { agentPay, allowanceAbi, allowanceActivity, NotEnoughBnbError, readAllowance, type AllowancePayment } from "../../sdk/src/agent.ts";
 import { encryptAmounts, hasLocalFhe, readLocal } from "../../sdk/src/fhe-local.ts";
-import { scan } from "../../sdk/src/scanner.ts";
+import { fetchRange, scan, type Found, type ScanCursor } from "../../sdk/src/scanner.ts";
+import { pickDecoys } from "../../sdk/src/send.ts";
 import { generateRecipient, usableMetaAddress } from "../../sdk/src/stealth.ts";
 import { wrapperAbi } from "../../sdk/src/token.ts";
 
@@ -43,6 +44,9 @@ const DECOYS = 3;
 const DEFAULT_STIPEND = parseEther("0.02");
 const DAY = 86_400n;
 const MAX_UINT64 = 2n ** 64n - 1n;
+// History that was already read is kept in memory and only newer blocks are asked for. The
+// last few blocks are read again each time, in case the chain replaced them since.
+const REREAD = 12n;
 
 const dollars = (units: bigint) => formatUnits(units, DECIMALS);
 
@@ -99,7 +103,14 @@ export function loadConfig(): WalletConfig {
 
 // ----------------------------------------------------------------- context
 
-type Ctx = { cfg: WalletConfig; client: PublicClient; wallet: WalletClient; agent: Address; id: bigint; read: (h: Hex) => Promise<bigint>; startBlock: bigint };
+type Ctx = {
+  cfg: WalletConfig; client: PublicClient; wallet: WalletClient; agent: Address; id: bigint; read: (h: Hex) => Promise<bigint>; startBlock: bigint;
+  /** What has been read from the chain so far. Lives as long as the process; nothing is written to disk. */
+  directory: { next: bigint; latest: Map<string, Hex> };
+  inbox: { cursor?: ScanCursor; found: Found[] };
+  past: { next: bigint; rows: AllowancePayment[]; times: Map<bigint, bigint> };
+  busy: Map<string, Promise<unknown>>;
+};
 const contexts = new WeakMap<WalletConfig, Ctx>();
 
 function context(cfg: WalletConfig): Ctx {
@@ -109,10 +120,24 @@ function context(cfg: WalletConfig): Ctx {
   const client = createPublicClient({ chain, transport: http(cfg.rpcUrl), cacheTime: 0, pollingInterval: 100 }) as PublicClient;
   const account = privateKeyToAccount(cfg.agentKey);
   const wallet = createWalletClient({ chain, transport: http(cfg.rpcUrl), account }) as WalletClient;
-  ctx = { cfg, client, wallet, agent: account.address, id: BigInt(cfg.allowanceId), read: (h) => readLocal(client, h), startBlock: BigInt(cfg.startBlock ?? 0) };
+  const startBlock = BigInt(cfg.startBlock ?? 0);
+  ctx = {
+    cfg, client, wallet, agent: account.address, id: BigInt(cfg.allowanceId), read: (h) => readLocal(client, h), startBlock,
+    directory: { next: startBlock, latest: new Map() }, inbox: { found: [] }, past: { next: startBlock, rows: [], times: new Map() }, busy: new Map(),
+  };
   contexts.set(cfg, ctx);
   return ctx;
 }
+
+/** Runs `fn` after any earlier call with the same name has finished, so two tools called at once do not both extend the same memory. */
+function oneAtATime<T>(ctx: Ctx, name: string, fn: () => Promise<T>): Promise<T> {
+  const run = (ctx.busy.get(name) ?? Promise.resolve()).then(fn, fn);
+  ctx.busy.set(name, run.catch(() => {}));
+  return run;
+}
+
+/** Where the next read starts: a little before where the last one ended, never before the start. */
+const resumeFrom = (ctx: Ctx, next: bigint) => (next - REREAD > ctx.startBlock ? next - REREAD : ctx.startBlock);
 
 /** Amounts can only be built and read against Zama's local stand-in for now. Say so instead of failing oddly. */
 async function requireLocal(ctx: Ctx) {
@@ -151,12 +176,33 @@ export async function balance(cfg: WalletConfig = loadConfig()): Promise<Balance
 
 // --------------------------------------------------------------------- pay
 
-/** Everyone's current receiving key, read from the registry's own history. */
-async function directory(ctx: Ctx): Promise<Map<string, Hex>> {
-  const logs = await ctx.client.getLogs({ address: ctx.cfg.registry, event: getAbiItem({ abi: registryAbi, name: "Registered" }), fromBlock: ctx.startBlock });
-  const latest = new Map<string, Hex>();
-  for (const l of logs) if (l.args.owner && l.args.metaAddress) latest.set(l.args.owner.toLowerCase(), l.args.metaAddress);
-  return latest;
+/** Everyone's current receiving key, read from the registry's own history. Only blocks not seen before are fetched. */
+function directory(ctx: Ctx): Promise<Map<string, Hex>> {
+  return oneAtATime(ctx, "directory", async () => {
+    const head = await ctx.client.getBlockNumber();
+    const event = getAbiItem({ abi: registryAbi, name: "Registered" });
+    const logs = await fetchRange((fromBlock, toBlock) => ctx.client.getLogs({ address: ctx.cfg.registry, event, fromBlock, toBlock }), { fromBlock: resumeFrom(ctx, ctx.directory.next), toBlock: head });
+    // Oldest first, so a later registration replaces an earlier one. Reading a block twice changes nothing.
+    for (const l of logs) if (l.args.owner && l.args.metaAddress) ctx.directory.latest.set(l.args.owner.toLowerCase(), l.args.metaAddress);
+    ctx.directory.next = head + 1n;
+    return new Map(ctx.directory.latest);
+  });
+}
+
+/**
+ * The allowance as far as this agent can see it. Who the agent is and whether it is paused are
+ * public. The three amounts are encrypted; each is undefined if this wallet could not read it.
+ */
+async function budget(ctx: Ctx) {
+  const [[owner, agent, paused, periodStart, balance, dailyLimit, spent], block] = await Promise.all([
+    ctx.client.readContract({ address: ctx.cfg.allowance, abi: allowanceAbi, functionName: "allowances", args: [ctx.id] }),
+    ctx.client.getBlock(),
+  ]);
+  if (/^0x0+$/.test(owner)) throw new Error(`There is no allowance ${ctx.id}.`);
+  const tryRead = (h: Hex) => ctx.read(h).then((v): bigint | undefined => v, () => undefined);
+  const [b, l, s] = await Promise.all([tryRead(balance), tryRead(dailyLimit), tryRead(spent)]);
+  // Same rule as in `state`: after 24 hours the stored figure is yesterday's.
+  return { agent, paused, balance: b, dailyLimit: l, spent: s === undefined ? undefined : block.timestamp >= periodStart + DAY ? 0n : s };
 }
 
 function resolve(cfg: WalletConfig, to: string): { address: Address; label: string } {
@@ -173,7 +219,18 @@ function resolve(cfg: WalletConfig, to: string): { address: Address; label: stri
   return { address: getAddress(hit[1]), label: hit[0] };
 }
 
-export type PayResult = { status: "sent" | "blocked"; amount: string; txHash: Hex; reason?: string };
+/** `txHash` is missing when a payment was refused here, before anything was sent or spent. */
+export type PayResult = { status: "sent" | "blocked"; amount: string; txHash?: Hex; reason?: string };
+
+export type PayOptions = {
+  /**
+   * Default true: a payment this wallet can already see is over the balance or today's limit
+   * is refused here, for free. Set false to send it anyway; the contract then lets it through
+   * carrying zero, which costs the network fee and the stipends but leaves the attempt in the
+   * history the owner reads.
+   */
+  precheck?: boolean;
+};
 
 // One payment at a time: two at once from the same signing key would collide.
 let queue: Promise<unknown> = Promise.resolve();
@@ -183,15 +240,18 @@ let queue: Promise<unknown> = Promise.resolve();
  * hidden among three zero-value outputs to other registered users.
  *
  * A payment over the daily limit or the balance is not rejected by the contract; it goes
- * through carrying zero. That comes back here as status "blocked".
+ * through carrying zero, and still costs the network fee and a stipend per output. So the
+ * budget is checked here first, and a payment that plainly cannot go through comes back as
+ * status "blocked" without anything being sent. One that only the contract can tell is over
+ * (the owner changed the limit a moment ago, say) still goes out and also comes back "blocked".
  */
-export function pay(args: { to: string; amount: string; purpose: string }, cfg: WalletConfig = loadConfig()): Promise<PayResult> {
-  const run = queue.then(() => payNow(args, cfg));
+export function pay(args: { to: string; amount: string; purpose: string }, cfg: WalletConfig = loadConfig(), opts: PayOptions = {}): Promise<PayResult> {
+  const run = queue.then(() => payNow(args, cfg, opts));
   queue = run.catch(() => {});
   return run;
 }
 
-async function payNow(args: { to: string; amount: string; purpose: string }, cfg: WalletConfig): Promise<PayResult> {
+async function payNow(args: { to: string; amount: string; purpose: string }, cfg: WalletConfig, opts: PayOptions): Promise<PayResult> {
   const ctx = context(cfg);
   const amount = parseDollars(args.amount);
   const target = resolve(cfg, args.to);
@@ -199,29 +259,50 @@ async function payNow(args: { to: string; amount: string; purpose: string }, cfg
   if (!purpose) throw new Error("Say what the payment is for. The owner reads this.");
   await requireLocal(ctx);
 
-  const s = await readAllowance(ctx.client, { allowance: cfg.allowance, id: ctx.id, read: ctx.read });
+  const s = await budget(ctx);
   if (s.agent.toLowerCase() !== ctx.agent.toLowerCase()) throw new Error("This wallet's key is not the agent of the configured allowance.");
   if (s.paused) throw new Error("The owner has paused this wallet. Nothing was sent.");
 
   const stored = await ctx.client.readContract({ address: cfg.registry, abi: registryAbi, functionName: "metaHashOf", args: [target.address] });
   if (/^0x0+$/.test(stored)) throw new Error(`${target.label} has not published a receiving key, so they cannot be paid privately yet.`);
   const dir = await directory(ctx);
-  const meta = dir.get(target.address.toLowerCase());
+  const payee = target.address.toLowerCase(), self = ctx.agent.toLowerCase();
+  const meta = dir.get(payee);
   if (!meta || keccak256(meta) !== stored) throw new Error(`Could not find ${target.label}'s receiving key in the chain history.`);
-  const others = [...dir].filter(([owner]) => owner !== target.address.toLowerCase()).map(([, m]) => m).filter((m) => usableMetaAddress(hexToBytes(m)));
-  if (others.length === 0) throw new Error("Nobody else is registered to act as cover yet. Nothing was sent.");
-  const decoys = Array.from({ length: DECOYS }, () => hexToBytes(others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!));
+
+  if (opts.precheck !== false) {
+    const refusal = (why: string): PayResult => ({ status: "blocked", amount: dollars(amount), reason: `Nothing was sent and nothing was spent: ${why} Check wallet_balance and try a smaller amount, or ask the owner.` });
+    if (s.balance !== undefined && amount > s.balance) return refusal(`${dollars(amount)} is more than the balance of ${dollars(s.balance)}.`);
+    if (s.dailyLimit !== undefined && s.spent !== undefined) {
+      const left = s.dailyLimit > s.spent ? s.dailyLimit - s.spent : 0n;
+      if (amount > left) return refusal(`${dollars(amount)} is more than the ${dollars(left)} left of today's limit of ${dollars(s.dailyLimit)}.`);
+    }
+  }
+
+  // Cover: other registered people, each at most once, never the payee and not this agent
+  // itself unless there is nobody else at all.
+  const usable = [...dir].filter(([owner, m]) => owner !== payee && m !== meta && usableMetaAddress(hexToBytes(m)));
+  const decoys = pickDecoys(usable.filter(([owner]) => owner !== self).map(([, m]) => m), DECOYS, usable.filter(([owner]) => owner === self).map(([, m]) => m));
+  if (decoys.length === 0) throw new Error("Nobody else is registered to act as cover yet. Nothing was sent.");
 
   const stipendEach = cfg.stipendWei !== undefined ? BigInt(cfg.stipendWei) : DEFAULT_STIPEND;
+  const short = (have: bigint, need: bigint) => new Error(`This wallet holds ${formatEther(have)} BNB and a payment needs about ${formatEther(need)} BNB (a stipend for each of the ${DECOYS + 1} outputs, plus the network fee). Ask the owner to top it up. Nothing was sent.`);
+  // The stipends alone are a floor; agentPay adds the network fee once it can estimate it.
   const gasMoney = await ctx.client.getBalance({ address: ctx.agent });
-  if (gasMoney < stipendEach * BigInt(DECOYS + 1)) throw new Error("This wallet does not hold enough BNB to cover the network fee for a payment. Ask the owner to top it up. Nothing was sent.");
+  if (gasMoney < stipendEach * BigInt(DECOYS + 1)) throw short(gasMoney, stipendEach * BigInt(DECOYS + 1));
 
-  const paid = await agentPay(ctx.wallet, ctx.client, {
-    allowance: cfg.allowance, id: ctx.id, encrypt: (x) => encryptAmounts(ctx.client, x), read: ctx.read,
-    factory: cfg.factory, accountCreationCode: cfg.accountCreationCode,
-    recipient: hexToBytes(meta), amount, decoys, stipendEach,
-    noteKey: cfg.noteKey, note: { to: target.label, purpose },
-  });
+  let paid: Awaited<ReturnType<typeof agentPay>>;
+  try {
+    paid = await agentPay(ctx.wallet, ctx.client, {
+      allowance: cfg.allowance, id: ctx.id, encrypt: (x) => encryptAmounts(ctx.client, x), read: ctx.read,
+      factory: cfg.factory, accountCreationCode: cfg.accountCreationCode,
+      recipient: hexToBytes(meta), amount, decoys: decoys.map((m) => hexToBytes(m)), stipendEach,
+      noteKey: cfg.noteKey, note: { to: target.label, purpose }, checkFunds: true,
+    });
+  } catch (e) {
+    if (e instanceof NotEnoughBnbError) throw short(e.have, e.need);
+    throw e;
+  }
   if (paid.blocked) {
     return {
       status: "blocked", amount: dollars(paid.requested), txHash: paid.txHash,
@@ -244,8 +325,15 @@ export async function received(cfg: WalletConfig = loadConfig()): Promise<Receiv
   const ctx = context(cfg);
   await requireLocal(ctx);
   const me = generateRecipient(hexToBytes(cfg.seedHex));
-  const head = await ctx.client.getBlockNumber();
-  const { found } = await scan(ctx.client, { announcer: cfg.announcer, factory: cfg.factory, accountCreationCode: cfg.accountCreationCode, recipient: me, fromBlock: ctx.startBlock, toBlock: head });
+  // Announcements already gone through are remembered; each call only scans what is new.
+  const found = await oneAtATime(ctx, "inbox", async () => {
+    const head = await ctx.client.getBlockNumber();
+    const cursor = ctx.inbox.cursor && { ...ctx.inbox.cursor, nextBlock: resumeFrom(ctx, ctx.inbox.cursor.nextBlock) };
+    const r = await scan(ctx.client, { announcer: cfg.announcer, factory: cfg.factory, accountCreationCode: cfg.accountCreationCode, recipient: me, fromBlock: ctx.startBlock, toBlock: head, cursor });
+    ctx.inbox.found.push(...r.found);
+    ctx.inbox.cursor = r.cursor;
+    return [...ctx.inbox.found];
+  });
   const out: Received[] = [];
   for (const f of found) {
     const handle = await ctx.client.readContract({ address: cfg.token, abi: wrapperAbi, functionName: "confidentialBalanceOf", args: [f.account] });
@@ -258,17 +346,33 @@ export async function received(cfg: WalletConfig = loadConfig()): Promise<Receiv
 
 // ----------------------------------------------------------------- history
 
-export type HistoryEntry = { status: "sent" | "blocked"; requested: string; sent: string; to?: string; purpose?: string; time: string; block: number; txHash: Hex };
+/**
+ * `status` is "unknown", and an amount is the word "unknown", only where this wallet was not
+ * allowed to read the figure from the chain. What was asked for in a blocked payment is one
+ * such figure on a network with real encryption: only the owner may read it.
+ */
+export type HistoryEntry = { status: "sent" | "blocked" | "unknown"; requested: string; sent: string; to?: string; purpose?: string; time: string; block: number; txHash: Hex };
 
 /** Every payment this agent has tried from its allowance, newest first. The owner sees the same list. */
 export async function history(cfg: WalletConfig = loadConfig()): Promise<HistoryEntry[]> {
   const ctx = context(cfg);
   await requireLocal(ctx);
-  const rows = await allowanceActivity(ctx.client, { allowance: cfg.allowance, id: ctx.id, read: ctx.read, noteKey: cfg.noteKey, fromBlock: ctx.startBlock });
-  return rows.map((r) => ({
-    status: r.blocked ? "blocked" as const : "sent" as const,
-    requested: dollars(r.requested), sent: dollars(r.sent),
-    to: r.note?.to, purpose: r.note?.purpose,
-    time: new Date(Number(r.time) * 1000).toISOString(), block: Number(r.block), txHash: r.txHash,
-  }));
+  const rows = await oneAtATime(ctx, "history", async () => {
+    const head = await ctx.client.getBlockNumber();
+    const from = resumeFrom(ctx, ctx.past.next);
+    const fresh = await allowanceActivity(ctx.client, { allowance: cfg.allowance, id: ctx.id, read: ctx.read, noteKey: cfg.noteKey, fromBlock: from, toBlock: head, chunk: 2000n, times: ctx.past.times });
+    // Rows from the blocks just read again are replaced, not added twice.
+    ctx.past.rows = [...fresh, ...ctx.past.rows.filter((r) => r.block < from)];
+    ctx.past.next = head + 1n;
+    return [...ctx.past.rows];
+  });
+  return rows.map((r) => {
+    const hidden = (field: "requested" | "sent") => r.unreadable?.includes(field) ?? false;
+    return {
+      status: hidden("sent") ? "unknown" as const : r.blocked ? "blocked" as const : "sent" as const,
+      requested: hidden("requested") ? "unknown" : dollars(r.requested), sent: hidden("sent") ? "unknown" : dollars(r.sent),
+      to: r.note?.to, purpose: r.note?.purpose,
+      time: new Date(Number(r.time) * 1000).toISOString(), block: Number(r.block), txHash: r.txHash,
+    };
+  });
 }

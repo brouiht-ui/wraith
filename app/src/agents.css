@@ -1,0 +1,7 @@
+/* Agent screens only. Everything else these screens use comes from styles.css. */
+.agent .facts dd button.mini {min-height:32px;padding:4px 10px;margin-left:10px;vertical-align:baseline}
+.agent .facts small.warn {display:block}
+.agent .warn {color:#ff968e}
+.agent .setup {margin-bottom:16px}
+.agent .setup .status {margin-top:0}
+.restore {margin-top:6px}

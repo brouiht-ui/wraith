@@ -32,7 +32,8 @@ server.registerTool("wallet_pay", {
   title: "Pay someone",
   description:
     "Pay dollars from this wallet to a person or agent, privately. `amount` is in dollars as a decimal string, for example \"12.50\". " +
-    "IMPORTANT: a payment over the daily limit or over the balance is NOT rejected. It goes through and silently sends nothing. " +
+    "IMPORTANT: a payment over the daily limit or over the balance is NOT an error. Where this wallet can see it in advance it is refused before anything is sent (no `txHash`); " +
+    "otherwise it goes through and silently sends nothing, and still costs the network fee. " +
     "So always read the returned `status`: \"sent\" means the money moved; \"blocked\" means nothing was sent, and `reason` says why. Never tell anyone they were paid unless status is \"sent\". " +
     "Do not retry a blocked payment with the same amount; check wallet_balance first. " +
     "The owner of this wallet can see every payment you make: who, how much and the purpose you give. Outsiders cannot see the amount or who was paid. Payments cannot be undone.",
@@ -59,7 +60,8 @@ server.registerTool("wallet_history", {
   title: "Payment history",
   description:
     "List every payment this wallet has tried to make, newest first, with who it was to, the purpose, the time and the status. Amounts are in dollars. " +
-    "status \"blocked\" means that payment sent nothing (it was over the daily limit or the balance); `sent` is then \"0\". The owner sees this same list.",
+    "status \"blocked\" means that payment sent nothing (it was over the daily limit or the balance); `sent` is then \"0\". The owner sees this same list. " +
+    "An amount reads \"unknown\" where only the owner is allowed to see it. Payments refused before sending (no `txHash` from wallet_pay) never reached the chain and are not listed.",
   annotations: { readOnlyHint: true },
 }, guarded(async () => {
   const payments = await history();

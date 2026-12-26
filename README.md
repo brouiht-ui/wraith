@@ -62,7 +62,7 @@
 | 保密测试美元（ctUSD） | [`0x067A804Cf8f84793146287c7328E1006833E812a`](https://bscscan.com/address/0x067A804Cf8f84793146287c7328E1006833E812a) |
 | 测试资金池（tUSD/tAAPL） | [`0xd70DF5052BE47113136c7b644F2B64D17CbD9Cde`](https://bscscan.com/address/0xd70DF5052BE47113136c7b644F2B64D17CbD9Cde) |
 
-此地址上的 BatchSwap 是较早的版本。本仓库的源码已经修正：只接受部署时指定的代币，并且在有人直接于代币合约上完成解包时仍可结算；修正后的版本尚未部署。请勿用已部署的版本处理任何有价值的资产。
+此地址上的 BatchSwap 是较早的版本。本仓库的源码已经修正：只接受部署时指定的代币，并且在有人直接于代币合约上完成解包时仍可结算；修正后的版本尚未部署。请勿用已部署的版本处理任何有价值的资产。部署之后，AgentAllowance 和 StealthAccountFactory 的源码也已加固（代理不能再把额度合约本身列为付款输出；工厂合约拒收无关的 BNB），BatchSwap 现在必须设定价格下限，并在兑换所得无法封装时退还整个批次。上表地址运行的仍是部署时的版本。
 
 完整列表（包括三种替代股票）见 [app/src/deployment.mainnet.json](app/src/deployment.mainnet.json)。
 
@@ -97,10 +97,10 @@ npm run demo:app     # 终端 2：Web 应用，地址 http://localhost:5312
 
 ```sh
 cd contracts && forge soldeer install && forge build && cd ..   # 如果已在“运行”一节执行过，可以跳过
-npm run test:sdk         # 6 项测试：格运算、密钥派生、签名、不可关联性
-npm run test:e2e         # 13 项测试：在本地链上测试扫描、备注、中继、加密路径和代理额度
-npm test -w agent        # 6 项测试：代理钱包工具服务器
-npm run test:contracts   # 61 项测试：账户、带诱饵的发送路由合约、批量兑换、代理额度（39 项，含攻击测试）
+npm run test:sdk         # 28 项测试：格运算、密钥派生、签名、不可关联性、扫描、诱饵、中继客户端
+npm run test:e2e         # 25 项测试：在本地链上测试扫描、备注、中继、加密路径和代理额度
+npm test -w agent        # 11 项测试：代理钱包工具服务器
+npm run test:contracts   # 81 项测试：账户、带诱饵的发送路由合约、批量兑换、代理额度（40 项，含攻击测试）
 ```
 
 只有 `test:sdk` 不需要先编译合约。端到端测试和代理测试要读取 `contracts/out/`，合约测试则需要依赖。
