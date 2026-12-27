@@ -6,6 +6,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { announcerAbi, accountAbi, registryAbi, signExecute, type Call } from "../../sdk/src/account.ts";
 import { encryptAmounts, readLocal } from "../../sdk/src/fhe-local.ts";
 import { createTestnetFhe, type TestnetFhe } from "../../sdk/src/fhe-testnet.ts";
+import { NOTE_ACCOUNT, NOTE_MAX_BYTES, noteBytes, readNotes, sealNote, type ReceivedNote } from "../../sdk/src/note.ts";
 import { relay, suggestedFee } from "../../sdk/src/relay.ts";
 import { scan, type Found } from "../../sdk/src/scanner.ts";
 import { buildSend, outputFor } from "../../sdk/src/send.ts";
@@ -625,7 +626,7 @@ export async function spend(p: Payment, target: { kind: "person" | "address"; ad
  * contract (an agent paying from its budget), a one-time account whose transaction someone else
  * submitted (a relayed spend), or an account announcing for itself.
  */
-export type PublicRow = { block: bigint; txHash: Hex; sender: Address; caller: Address; via: "router" | "agent" | "relayed" | "direct"; viaRelayer: boolean; oneTimeAccount: Address };
+export type PublicRow = { block: bigint; txHash: Hex; sender: Address; caller: Address; via: "router" | "agent" | "relayed" | "direct"; viaRelayer: boolean; oneTimeAccount: Address; /** A private note, not a payment: no account, no money. */ note: boolean; id: string };
 
 // Who submitted a mined transaction never changes, so each is asked for once and not on every refresh.
 const submitters = new Map<Hex, Address>();
@@ -638,8 +639,51 @@ export async function loadPublicRecord(): Promise<PublicRow[]> {
   return logs.map((l) => {
     const sender = submitters.get(l.transactionHash!)!, caller = l.args.caller!;
     const via = same(caller, cfg.router) ? "router" : same(caller, cfg.allowance) ? "agent" : same(caller, sender) ? "direct" : "relayed";
-    return { block: l.blockNumber!, txHash: l.transactionHash!, sender, caller, via, viaRelayer: via === "relayed", oneTimeAccount: l.args.stealthAccount! } as const;
+    return { block: l.blockNumber!, txHash: l.transactionHash!, sender, caller, via, viaRelayer: via === "relayed", oneTimeAccount: l.args.stealthAccount!, note: same(l.args.stealthAccount, NOTE_ACCOUNT), id: `${l.transactionHash}-${l.logIndex}` } as const;
   }).reverse();
+}
+
+// ---------------------------------------------------------------- notes
+
+export { NOTE_MAX_BYTES, noteBytes };
+/** A note this wallet sent. Only the recipient can open what is on chain, so the sender's copy is kept in this browser. */
+export type SentNote = { to: Address; text: string; txHash: Hex; at: number };
+export type InNote = ReceivedNote & { at?: number };
+
+const sentKey = (owner: Address) => `wraith.notes.sent.${cfg.chainId}.${owner.toLowerCase()}`;
+export const sentNotes = (owner: Address = walletAddress): SentNote[] => { try { return JSON.parse(stored(sentKey(owner)) ?? "[]") as SentNote[]; } catch { return []; } };
+
+/**
+ * Send a short text only the owner of `recipient`'s receiving key can read. It is sealed in this
+ * browser and published through the announcer; the chain shows that this wallet sent a note, not
+ * to whom and not what it says.
+ */
+export async function sendNote(recipient: Address, text: string) {
+  const sender = walletAddress;
+  if (noteBytes(text) > NOTE_MAX_BYTES) throw told("That note is too long.");
+  const meta = await lookupMeta(recipient, await directory());
+  if (!usableMetaAddress(meta)) throw told("That address's receiving key cannot be used.");
+  await onChain();
+  if (walletAddress !== sender) throw told("Your wallet changed account. Check the note again.");
+  const note = await sealNote(meta, text, { chainId: cfg.chainId, sender });
+  const receipt = await mined(await walletClient.writeContract({ address: cfg.announcer, abi: announcerAbi, functionName: "announce", args: [note.stealthAccount, note.viewTag, note.ciphertext, note.memo] }));
+  store(sentKey(sender), JSON.stringify([{ to: recipient, text, txHash: receipt.transactionHash, at: Date.now() } satisfies SentNote, ...sentNotes(sender)].slice(0, 200)));
+  return { txHash: receipt.transactionHash };
+}
+
+// When a block was mined never changes.
+const blockTimes = new Map<bigint, number>();
+const timeOf = async (block: bigint) => {
+  if (!blockTimes.has(block)) blockTimes.set(block, Number((await publicClient.getBlock({ blockNumber: block })).timestamp) * 1000);
+  return blockTimes.get(block)!;
+};
+
+/** Every note addressed to these keys, newest first. Opened in this browser. */
+export async function loadNotes(me: RecipientKeys): Promise<{ notes: InNote[]; seen: number }> {
+  const head = await publicClient.getBlockNumber();
+  const r = await readNotes(publicClient, { announcer: cfg.announcer, recipient: me, chainId: cfg.chainId, fromBlock: BigInt(cfg.startBlock), toBlock: head, ...(live ? { chunk: head } : {}) });
+  const notes = await Promise.all(r.notes.map(async (n): Promise<InNote> => ({ ...n, at: await timeOf(n.blockNumber).catch(() => undefined) })));
+  return { notes: notes.reverse(), seen: r.seen };
 }
 
 // ---------------------------------------------------------------- formatting

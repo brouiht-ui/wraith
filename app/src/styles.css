@@ -70,6 +70,16 @@ dd {margin:0;font:13px/1.5 var(--mono);overflow-wrap:anywhere}
 label {display:block;margin:16px 0 6px}
 input,select {width:100%;padding:11px;background:#121212;color:#fff;border:1px solid #494949;font:16px var(--mono)}
 .picker {display:grid;gap:8px}
+textarea {width:100%;padding:11px;background:#121212;color:#fff;border:1px solid #494949;font:16px/1.5 Arial,var(--cjk),sans-serif;resize:vertical;min-height:104px;display:block}
+.count {margin:6px 0 0;font:12px var(--mono);color:var(--soft);text-align:right}
+.count[data-over="true"] {color:#ff968e}
+.explain.first {margin:0}
+.notes {list-style:none;padding:0;margin:0}
+.notes li {border-bottom:1px solid var(--rule);padding:16px 0}
+.notes li:first-child {padding-top:0}
+.notes p {margin:10px 0 0;font:16px/1.6 Arial,var(--cjk),sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;color:#eee}
+.notes .who {font:13px var(--mono)}
+.where .notes {margin-top:14px}
 :focus-visible {outline:2px solid var(--stamp);outline-offset:3px}
 .row,.line,.acts {gap:10px;flex-wrap:wrap}
 .row {margin-top:16px}

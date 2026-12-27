@@ -1,9 +1,12 @@
 // Finds a recipient's payments by reading announcements. All matching happens locally:
 // the only thing the RPC node sees is a request for every announcement in a block range,
 // which is the same request for every user.
-import { getAbiItem, hexToBytes, type Address, type Hex, type PublicClient } from "viem";
+import { getAbiItem, hexToBytes, keccak256, stringToBytes, type Address, type Hex, type PublicClient } from "viem";
 import { announcerAbi, stealthAddress } from "./account.ts";
 import { openMemo, recoverStealthKey, type RecipientKeys, type StealthKey } from "./stealth.ts";
+
+// Kept here, not imported, because note.ts imports this file. note.test.ts checks the two agree.
+export const NOTE_MARKER = "0x" + keccak256(stringToBytes("wraith/v1/note")).slice(-40);
 
 export type Found = {
   account: Address;
@@ -107,6 +110,8 @@ export async function scan(
     out.seen++;
     const { stealthAccount, viewTag, ciphertext, memo } = log.args;
     if (!stealthAccount || !viewTag || !ciphertext) continue;
+    // A private note, not a payment (see note.ts).
+    if (stealthAccount.toLowerCase() === NOTE_MARKER) continue;
     const ct = hexToBytes(ciphertext);
     if (ct.length !== 1088) continue;
     const key = recoverStealthKey(p.recipient, { ciphertext: ct, viewTag: parseInt(viewTag.slice(2), 16) });

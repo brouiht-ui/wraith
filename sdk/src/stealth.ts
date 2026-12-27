@@ -39,6 +39,9 @@ function kemKeys(seed: Uint8Array) {
   return k;
 }
 
+/** Recipient: the secret a sender sealed into an ML-KEM ciphertext for these keys. Notes are opened with it. */
+export const viewSecret = (recipient: RecipientKeys, ciphertext: Uint8Array) => ml_kem768.decapsulate(ciphertext, kemKeys(recipient.seed).secretKey);
+
 /** Recipient: derive the published meta-address from a 32-byte master seed. */
 export function generateRecipient(seed: Uint8Array): RecipientKeys {
   if (seed.length !== 32) throw new Error("seed must be 32 bytes");

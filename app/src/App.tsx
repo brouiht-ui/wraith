@@ -5,9 +5,9 @@ import { Redacted, Status, dollar, idle, parseUsd, reason, type Job } from "./ui
 import LedgerHero, { Landing } from "./LedgerHero.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatUnits, isAddress, parseUnits, type Address } from "viem";
-import { setLang, t, tl, useLang } from "./i18n.tsx";
+import { locale, setLang, t, tl, useLang } from "./i18n.tsx";
 import type { RecipientKeys } from "../../sdk/src/stealth.ts";
-import { FAUCET_AMOUNT, OUTPUTS, USD_DECIMALS, bnb, cfg, connect, contactName, ensureNetwork, exportSeed, fingerprint, getTestDollars, keyStatus, live, loadIdentity, loadInbox, loadMoney, loadPublicRecord, makePrivate, onWallet, onWallets, privateBalance, reconnect, register, sendPrivate, short, spend, stipendPerOutput, unlock, usd, walletAddress, walletState, wallets, type KeyStatus, type Money, type Payment, type PublicRow } from "./lib.ts";
+import { FAUCET_AMOUNT, OUTPUTS, USD_DECIMALS, bnb, cfg, connect, contactName, ensureNetwork, exportSeed, fingerprint, getTestDollars, keyStatus, live, loadIdentity, loadInbox, loadMoney, loadNotes, loadPublicRecord, makePrivate, NOTE_MAX_BYTES, noteBytes, onWallet, onWallets, privateBalance, reconnect, register, sendNote, sendPrivate, sentNotes, short, spend, stipendPerOutput, unlock, usd, walletAddress, walletState, wallets, type InNote, type KeyStatus, type Money, type Payment, type PublicRow } from "./lib.ts";
 
 /** Sign the permit that lets this wallet read its own amounts, reporting into a status line. */
 const useUnlock = () => {
@@ -34,7 +34,7 @@ function RecipientPicker({ value, onChange, id }: { value: string; onChange: (v:
 
 type Inbox = Awaited<ReturnType<typeof loadInbox>>;
 /** What the page knows about one wallet. Kept with the address it belongs to, so it can never be shown for another. */
-type Books = { owner: Address; key?: KeyStatus; money?: Money; inbox?: Inbox };
+type Books = { owner: Address; key?: KeyStatus; money?: Money; inbox?: Inbox; notes?: { notes: InNote[]; seen: number } };
 const skip = Promise.resolve(undefined);
 /** How many refreshes in a row may fail before the page says the chain is unreachable. */
 const MISSES = 3;
@@ -57,7 +57,8 @@ export default function App() {
   const owner = wallet.connected ? wallet.address : undefined;
   const me = identity && identity.owner === owner ? identity.keys : undefined;
   const mineNow = books && books.owner === owner ? books : undefined;
-  const money = mineNow?.money, inbox = mineNow?.inbox, registered = mineNow?.key;
+  const money = mineNow?.money, inbox = mineNow?.inbox, registered = mineNow?.key, notes = mineNow?.notes;
+  const myNotes = useMemo(() => new Set((notes?.notes ?? []).map((n) => `${n.txHash}-${n.logIndex}`)), [notes]);
   useEffect(() => { setRevealed(false); }, [owner]);
 
   // Each wallet has its own receiving key. Deriving it takes a moment, so the page paints first.
@@ -84,11 +85,12 @@ export default function App() {
     const n = ++started.current;
     // Each read stands alone: one that fails leaves its last good answer on screen and does not
     // take the others down with it.
-    const [rec, m, key, box] = await Promise.allSettled([
+    const [rec, m, key, box, got] = await Promise.allSettled([
       loadPublicRecord(),
       owner ? loadMoney(owner) : skip,
       owner && me ? keyStatus(me, owner) : skip,
       owner && me ? loadInbox(me) : skip,
+      owner && me ? loadNotes(me) : skip,
     ]);
     // Dropped: an answer for an account the wallet has since left, and one overtaken by a newer refresh.
     const now = walletState();
@@ -100,9 +102,10 @@ export default function App() {
       ...(m.status === "fulfilled" && m.value ? { money: m.value } : {}),
       ...(key.status === "fulfilled" && key.value ? { key: key.value } : {}),
       ...(box.status === "fulfilled" && box.value ? { inbox: box.value } : {}),
+      ...(got.status === "fulfilled" && got.value ? { notes: got.value } : {}),
     }));
     // Public nodes drop the odd request. Only several failed refreshes in a row mean the chain is out of reach.
-    misses.current = [rec, m, key, box].some((r) => r.status === "rejected") ? misses.current + 1 : 0;
+    misses.current = [rec, m, key, box, got].some((r) => r.status === "rejected") ? misses.current + 1 : 0;
     setOffline(misses.current >= MISSES);
   }, [me, owner, wallet.unlocked]);
   useEffect(() => {
@@ -179,6 +182,7 @@ export default function App() {
           <Identity me={me} keyProblem={keyProblem} registered={registered} money={money} onDone={refresh} />
           <Funds money={money} onDone={refresh} />
           <Send disabled={!me} money={money} onDone={refresh} />
+          <SendNote money={money} onDone={refresh} />
         </section>
 
         <section className="col wide">
@@ -206,6 +210,8 @@ export default function App() {
             )}
           </div>
 
+          <Notes owner={owner} received={notes} registered={registered} />
+
           <div className="panel" id="record">
             <div className="head"><h2>{t("Public record")}</h2><span className="total">{t("{0} recent outputs", record?.length ?? 0)}</span></div>
             {!record ? <p className="quiet">{t("Loading…")}</p> : record.length === 0 ? <div className="sample">
@@ -221,8 +227,18 @@ export default function App() {
                   {record.map((r, i) => {
                     const own = mine.get(r.oneTimeAccount.toLowerCase());
                     const sameSend = i > 0 && record[i - 1]!.txHash === r.txHash;
+                    // A note moves no money and names no account: the chain shows only that this wallet sent one.
+                    if (r.note) return (
+                      <tr key={r.id}>
+                        <td>{r.block.toString()}</td>
+                        <td>{submitter(r)}</td>
+                        <td>{t("private note")}</td>
+                        <td>{t("none")}</td>
+                        <td>{myNotes.has(r.id) ? <Redacted reveal={<span className="stamp">{t("you")}</span>} width={6} /> : <Redacted width={6} />}</td>
+                      </tr>
+                    );
                     return (
-                      <tr key={r.oneTimeAccount} className={sameSend ? "same" : undefined}>
+                      <tr key={r.id} className={sameSend ? "same" : undefined}>
                         <td>{r.block.toString()}</td>
                         <td>{submitter(r)}</td>
                         <td>{short(r.oneTimeAccount)}</td>
@@ -433,6 +449,65 @@ function Send({ disabled, money, onDone }: { disabled: boolean; money?: Money; o
       )}
       {problem && amount !== "" && to !== "" && <p className="hint">{problem}</p>}
       <Status job={job} />
+    </div>
+  );
+}
+
+function SendNote({ money, onDone }: { money?: Money; onDone: () => void }) {
+  const [to, setTo] = useState<string>(cfg.contacts[0]?.address ?? "");
+  const [text, setText] = useState("");
+  const [job, setJob] = useState<Job>(idle);
+  const wallet = useSyncExternalStore(onWallet, walletState);
+  const size = useMemo(() => noteBytes(text), [text]);
+  const stuck = live && !wallet.connected ? t("Connect your wallet first, under Wallet.") : live && money && money.gas === 0n ? t("Your wallet holds no BNB. Sending a note pays a small network fee in BNB.") : undefined;
+  const problem = !isAddress(to) ? t("Enter a wallet address.") : text.trim() === "" ? t("Write a note.") : size > NOTE_MAX_BYTES ? t("That note is too long.") : undefined;
+  const go = async () => {
+    const who = contactName(to as Address) ?? short(to);
+    setJob({ state: "working", note: () => t("Sealing the note in your browser and sending…") });
+    try {
+      await sendNote(to as Address, text);
+      setText("");
+      setJob({ state: "done", note: () => t("Note sent to {0}. Only their receiving key can open it.", who) });
+      onDone();
+    } catch (e) { setJob({ state: "failed", note: () => reason(e) }); }
+  };
+  return (
+    <div className="panel" id="note">
+      <div className="head"><h2>{t("Send a private note")}</h2></div>
+      <p className="explain first">{t("A short text only the recipient can read, sealed with post-quantum encryption in your browser. No money moves.")}</p>
+      <label htmlFor="note-to">{t("Recipient")}</label>
+      <RecipientPicker id="note-to" value={to} onChange={setTo} />
+      <label htmlFor="note-text">{t("Note")}</label>
+      <textarea id="note-text" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Write a note…")} />
+      <p className="count" data-over={size > NOTE_MAX_BYTES}>{t("{0} of {1} bytes", size, NOTE_MAX_BYTES)}</p>
+      <button className="primary" disabled={!!problem || !!stuck || job.state === "working"} onClick={go}>{t("Send note")}</button>
+      {stuck && <p className="hint">{stuck}</p>}
+      {!stuck && problem && text !== "" && to !== "" && <p className="hint">{problem}</p>}
+      <p className="explain">{t("The chain shows that your wallet sent a note, and when. It does not show who it is for or what it says. The recipient must have published a receiving key.")}</p>
+      <Status job={job} />
+    </div>
+  );
+}
+
+function Notes({ owner, received, registered }: { owner?: Address; received?: { notes: InNote[]; seen: number }; registered?: KeyStatus }) {
+  const sent = owner ? sentNotes(owner) : [];
+  const when = (at?: number) => (at ? new Date(at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "");
+  return (
+    <div className="panel" id="notes">
+      <div className="head"><h2>{t("Private notes")}</h2><span className="total">{received ? t("{0} received", received.notes.length) : ""}</span></div>
+      {!owner ? <p className="quiet">{t("Connect your wallet to read notes addressed to you.")}</p>
+        : !received ? <p className="quiet">{t("Reading notes…")}</p>
+        : received.notes.length === 0 ? <p className="quiet"><strong>{t("No notes yet. ")}</strong>{registered === "this" ? t("Anyone can send you one by your wallet address.") : registered === "other" ? t("Notes go to the key this wallet published elsewhere, and this browser cannot open them.") : t("Publish your receiving key so others can send you notes.")}</p>
+        : <ol className="notes">{received.notes.map((n) => (
+            <li key={`${n.txHash}-${n.logIndex}`}><div className="line"><span className="stamp">{t("from")}</span><span className="who">{contactName(n.from) ?? short(n.from)}</span><span className="meta">{when(n.at)}</span></div><p>{n.text}</p></li>
+          ))}</ol>}
+      {sent.length > 0 && <details className="where"><summary>{t("Notes you sent ({0})", sent.length)}</summary>
+        <ol className="notes">{sent.map((n) => (
+          <li key={n.txHash}><div className="line"><span className="stamp">{t("to")}</span><span className="who">{contactName(n.to) ?? short(n.to)}</span><span className="meta">{when(n.at)}</span></div><p>{n.text}</p></li>
+        ))}</ol>
+        <p className="foot">{t("Only the recipient can open a note on chain, so your copies are kept in this browser alone.")}</p>
+      </details>}
+      {received && <p className="foot">{t("Checked {0} notes on this device. The ones shown are those your key could open.", received.seen)}</p>}
     </div>
   );
 }

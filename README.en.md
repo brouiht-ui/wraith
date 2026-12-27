@@ -21,6 +21,7 @@ Built for the BNB Chain Privacy Hackathon (Dec 15, 2026 to Jan 15, 2027), Zama t
 | Hold dollars privately | Convert a public token into its encrypted twin (ERC-7984, Zama) | The amount once, at conversion. Nothing after. |
 | Pay someone | The payment goes to 4 new one-time accounts. One holds the money, three hold an encrypted zero and belong to other users. | Your wallet paid 4 accounts. Not which is real, not how much, not who owns any of them. |
 | Get paid | Your device scans public announcements and recognises the ones meant for you. | A request for all announcements, the same for every user. |
+| Send someone a private note | The text is sealed in your browser to the recipient's post-quantum key (ML-KEM-768) and published through the existing announcer contract. No money moves, and it works on mainnet today. | Your wallet sent a note, and when. Not who it is for, not what it says. |
 | Spend what you received | The one-time account signs with its own post-quantum key. A relayer submits and is repaid from a small BNB stipend that came with the payment. | A relayer submitted something. Your wallet does not appear. |
 
 ## Why it is different
@@ -97,7 +98,7 @@ In the local app: publish your receiving key (a welcome payment of 250 test doll
 
 ```sh
 cd contracts && forge soldeer install && forge build && cd ..   # skip if already done under "Run it"
-npm run test:sdk         # 28 tests: lattice maths, key derivation, signatures, unlinkability, scanning, decoys, the relay client
+npm run test:sdk         # 35 tests: lattice maths, key derivation, signatures, unlinkability, scanning, decoys, the relay client, private notes
 npm run test:e2e         # 25 tests: scan, memos, relay, the encrypted path and agent allowances on a local chain
 npm test -w agent        # 11 tests: the agent wallet tool server
 npm run test:contracts   # 81 tests: accounts, send router with decoys, batch swap, agent allowance (40, with attack tests)

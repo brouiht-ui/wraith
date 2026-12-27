@@ -37,8 +37,10 @@
 #wallet .head:before {content:"01"}
 #funds .head:before {content:"02"}
 #send .head:before {content:"03"}
-#received .head:before {content:"04"}
-#record .head:before {content:"05"}
+#note .head:before {content:"04"}
+#received .head:before {content:"05"}
+#notes .head:before {content:"06"}
+#record .head:before {content:"07"}
 .page button.primary,.page .panel button:not(.bar,.lifted),.viewSwitch button {font:600 13px var(--mono)}
 .page button.primary {background:#b3261a;color:white;border:1px solid #b3261a}
 .page button.primary:not(.bar,.lifted,.balanceToggle):hover:enabled {color:black;background:#fff}
