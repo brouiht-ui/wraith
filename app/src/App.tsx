@@ -245,7 +245,7 @@ export default function App() {
 }
 
 /** Token contract address. Empty until there is one; the slot then shows it and copies on click. */
-const CA = "";
+const CA = "0x4Da9edC0554Fd2413327e3547d5E7D9d13877777";
 function TopLine() {
   const [copied, setCopied] = useState(false);
   const copy = async () => { await navigator.clipboard.writeText(CA); setCopied(true); setTimeout(() => setCopied(false), 1500); };
